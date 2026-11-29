@@ -25,7 +25,7 @@ jobs:
           server-username: GITHUB_ACTOR
           server-password: GITHUB_TOKEN
 
-      # Testcontainers (Postgres, RabbitMQ) uses the Docker daemon of the runner.
+      # Testcontainers (Postgres) uses the Docker daemon of the runner.
       - name: Build and test
         run: mvn -B -ntp verify
         env:

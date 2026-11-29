@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Handles {@code vehicle.detected}. The transport rejects invalid payloads to its dead letters; other failures propagate so the listener retries before
- * dead-lettering. Called by {@link AmqpRuleListeners} or {@link RuleKafkaListeners}.
+ * dead-lettering. Called by {@link RuleKafkaListeners}.
  */
 @Component
 @RequiredArgsConstructor

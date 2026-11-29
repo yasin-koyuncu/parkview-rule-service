@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 /**
  * Consumes {@code session.ended} from session-service: the vehicle has left, so its open violations at that site (in that zone,
  * when the session had one) are resolved as LEFT instead of waiting for the stale sweep (and, above all, are not fined meanwhile). Redelivery is harmless.
- * Called by {@link AmqpRuleListeners} or {@link RuleKafkaListeners}.
+ * Called by {@link RuleKafkaListeners}.
  */
 @Slf4j
 @Component

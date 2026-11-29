@@ -4,7 +4,7 @@ import com.parkview.ruleengine.client.ActiveSessionDirectory;
 import com.parkview.ruleengine.client.PlateOwnerDirectory;
 import com.parkview.ruleengine.client.SiteDirectory;
 import com.parkview.ruleengine.client.ZoneDirectory;
-import com.parkview.ruleengine.config.RabbitConfig;
+import com.parkview.ruleengine.messaging.RuleEvents;
 import com.parkview.ruleengine.domain.Violation;
 import com.parkview.ruleengine.domain.type.ViolationType;
 import com.parkview.ruleengine.domain.value.ParkingSpot;
@@ -90,7 +90,7 @@ class ViolationOpenerTest {
         assertThat(saved.getValue().getUserId()).isEqualTo(owner);
 
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
-        verify(events).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), any(UUID.class), eq(RabbitConfig.VIOLATION_EXCHANGE),
+        verify(events).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), any(UUID.class), eq(RuleEvents.VIOLATION_TOPIC),
                 eq("violation.created"), payload.capture());
         ViolationCreatedEvent event = (ViolationCreatedEvent) payload.getValue();
         assertThat(event.plate()).isEqualTo(PLATE);
@@ -120,7 +120,7 @@ class ViolationOpenerTest {
         verify(violations).saveAndFlush(saved.capture());
         assertThat(saved.getValue().getSessionId()).isEqualTo(sessionId);
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
-        verify(events).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), any(UUID.class), eq(RabbitConfig.VIOLATION_EXCHANGE),
+        verify(events).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), any(UUID.class), eq(RuleEvents.VIOLATION_TOPIC),
                 eq("violation.created"), payload.capture());
         assertThat(((ViolationCreatedEvent) payload.getValue()).sessionId()).isEqualTo(sessionId);
     }

@@ -31,28 +31,6 @@ spring:
     # (search_path = rules, public) are created by the infrastructure
     default-schema: ${DB_SCHEMA:rules}
     liquibase-schema: ${DB_SCHEMA:rules}
-  rabbitmq:
-    host: ${RABBIT_HOST:localhost}
-    port: ${RABBIT_PORT:5672}
-    username: ${RABBIT_USER:guest}
-    password: ${RABBIT_PASS:guest}
-    publisher-confirm-type: correlated
-    publisher-returns: true
-    listener:
-      simple:
-        observation-enabled: ${TRACING_ENABLED:false}   # listeners continue the publisher's trace
-        prefetch: 20
-        default-requeue-rejected: false
-        retry:
-          enabled: true
-          # ~2.5 min in total (2s, 6s, 18s, 54s, 60s between 6 attempts): long enough for a database restart or failover, so that
-          # payment.completed.fine is not dead-lettered by a blip while the money is already taken
-          initial-interval: ${RABBIT_RETRY_INITIAL_INTERVAL:2s}
-          multiplier: ${RABBIT_RETRY_MULTIPLIER:3.0}
-          max-interval: ${RABBIT_RETRY_MAX_INTERVAL:60s}
-          max-attempts: ${RABBIT_RETRY_MAX_ATTEMPTS:6}
-    template:
-      observation-enabled: ${TRACING_ENABLED:false}   # publishes inject traceparent into the message headers
 
 server:
   port: ${PORT:8081}
@@ -79,10 +57,6 @@ parkview:
     keep: ${PUBLIC_LOOKUP_KEEP:P30D}
     hash-salt: ${PUBLIC_LOOKUP_HASH_SALT:}      # set it in production; empty hashes the address without a key
     prune-cron: ${PUBLIC_LOOKUP_PRUNE_CRON:0 35 3 * * *}
-  # the transactional outbox (entity, relay, clean-up, metrics rule.outbox.*, x-source rule-service) comes from parkview-platform (parkview-outbox);
-  # source and metrics-prefix default from spring.application.name (rule-service gives rule-service and rule), the other keys keep the library defaults
-  outbox:
-    unroutable-retry-window: ${OUTBOX_UNROUTABLE_RETRY_WINDOW:PT5M}   # an unroutable event is retried this long (consumer queue not declared yet), then parked
   rule-engine:
     iou-threshold: 0.85
     containment-threshold: 0.90

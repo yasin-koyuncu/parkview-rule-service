@@ -8,26 +8,23 @@ import com.parkview.ruleengine.dto.event.SessionEndedEvent;
 import com.parkview.ruleengine.dto.event.VehicleDetectedEvent;
 import jakarta.validation.Validator;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 /**
- * The Kafka side of the four events this service consumes, the same as {@link AmqpRuleListeners} reads from RabbitMQ (ADR 0021 of parkview-e2e). Only while
- * {@code parkview.messaging.consumer=kafka}; exactly one of the two exists, so an event is handled once.
+ * The four events this service consumes, read from Kafka (ADR 0021 of parkview-e2e); the handlers hold the business logic.
  *
  * <p>Two listeners, because the events have two kinds of reader:
  * <ul>
  *   <li>{@link #onEvent} is the work of the service: one consumer group (the application name), so each observation, session end and fine payment is handled by one
  *       instance. One listener over the three topics (a group has one listener per topic: two would split the partitions between them).</li>
  *   <li>{@link #onMapEvent} is a cache eviction: it must happen in the memory of <b>every</b> instance, so each instance has a consumer group of its own
- *       ({@code parkviewInstanceGroupId}), as it has its own queue on RabbitMQ. It starts at the end of the topic ({@code auto.offset.reset=latest}): the cache of a
+ *       ({@code parkviewInstanceGroupId}). It starts at the end of the topic ({@code auto.offset.reset=latest}): the cache of a
  *       new instance is empty, so the events from before it started do not matter, and a group that is new at every start would otherwise replay the whole retention.</li>
  * </ul>
  * An invalid payload is dead-lettered at once, a transient failure is retried in place with back-off and then dead-lettered (see {@code parkview-messaging}).
  */
 @Component
-@ConditionalOnProperty(prefix = "parkview.messaging", name = "consumer", havingValue = "kafka", matchIfMissing = true)
 public class RuleKafkaListeners {
 
     static final String INSTANCE_GROUP = "#{@parkviewInstanceGroupId}";

@@ -3,7 +3,7 @@ package com.parkview.ruleengine.service.violation;
 import com.parkview.platform.domain.Place;
 import com.parkview.ruleengine.client.SiteDirectory;
 import com.parkview.ruleengine.client.ZoneDirectory;
-import com.parkview.ruleengine.config.RabbitConfig;
+import com.parkview.ruleengine.messaging.RuleEvents;
 import com.parkview.ruleengine.domain.Violation;
 import com.parkview.ruleengine.domain.type.ResolutionReason;
 import com.parkview.ruleengine.domain.type.ViolationType;
@@ -73,7 +73,7 @@ class ViolationResolverTest {
 
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
         verify(events, org.mockito.Mockito.times(2)).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), any(UUID.class),
-                eq(RabbitConfig.VIOLATION_EXCHANGE), eq("violation.resolved"), payload.capture());
+                eq(RuleEvents.VIOLATION_TOPIC), eq("violation.resolved"), payload.capture());
         ViolationResolvedEvent event = (ViolationResolvedEvent) payload.getAllValues().get(0);
         assertThat(event.reason()).isEqualTo(ResolutionReason.CORRECTED);
         assertThat(event.plate()).isEqualTo(PLATE);
@@ -146,7 +146,7 @@ class ViolationResolverTest {
 
         resolver.resolveManually(open.getId());
 
-        verify(events).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), any(UUID.class), eq(RabbitConfig.VIOLATION_EXCHANGE),
+        verify(events).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), any(UUID.class), eq(RuleEvents.VIOLATION_TOPIC),
                 eq("violation.resolved"), any(ViolationResolvedEvent.class));
     }
 
@@ -189,7 +189,7 @@ class ViolationResolverTest {
         assertThat(resolver.resolveEnded(PLATE, Place.of(ZONE, ZONE), NOW.minusSeconds(60))).isEqualTo(1);
 
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
-        verify(events).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), eq(open.getId()), eq(RabbitConfig.VIOLATION_EXCHANGE),
+        verify(events).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), eq(open.getId()), eq(RuleEvents.VIOLATION_TOPIC),
                 eq("violation.resolved"), payload.capture());
         assertThat(((ViolationResolvedEvent) payload.getValue()).reason()).isEqualTo(ResolutionReason.LEFT);
     }

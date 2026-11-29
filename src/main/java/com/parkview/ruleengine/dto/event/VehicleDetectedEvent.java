@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Consumed: {@code vehicle.detected} on exchange {@code parkview.vehicle}, published by ingestion for every
+ * Consumed: {@code vehicle.detected} on topic {@code parkview.vehicle}, published by ingestion for every
  * occupied spot (an observation, throttled per spot and plate), not only for spots the detector flagged.
  *
  * @param zoneId         zone of the camera, null for a camera without a zone (ADR 0009)

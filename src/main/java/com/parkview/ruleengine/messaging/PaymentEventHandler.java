@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 /**
  * Consumes {@code payment.completed.fine} from payment-service and marks the fine as paid. The
  * event type is the fine-specific one, so session payments never arrive here. The first payment
- * also publishes {@code fine.paid}; repeats change nothing. Called by {@link AmqpRuleListeners} or {@link RuleKafkaListeners}.
+ * also publishes {@code fine.paid}; repeats change nothing. Called by {@link RuleKafkaListeners}.
  */
 @Component
 @RequiredArgsConstructor

@@ -235,7 +235,7 @@ create index spot_violations_resolved_idx
 -- Transactional outbox: every event is a row written in the same transaction as the state change, a scheduled relay publishes the rows
 -- (publisher confirms, retry with back-off) and the clean-up job removes old published rows.
 -- `seq` gives a strict insertion order (the relay delivers the events of one aggregate - a fine or a violation - in that order),
--- `request_id` keeps the x-request-id header of the request that caused the event, the row id is the AMQP messageId (idempotency key for
+-- `request_id` keeps the x-request-id header of the request that caused the event, the row id is the `message-id` header (idempotency key for
 -- consumers), `payload` is the exact JSON the consumers receive (text, not jsonb: jsonb would reorder the keys).
 create table outbox_events (
     id              uuid primary key default gen_random_uuid(),
@@ -243,8 +243,10 @@ create table outbox_events (
     seq             bigint generated always as identity unique,
     aggregate_type  text        not null,
     aggregate_id    text        not null,
-    exchange        text        not null,
-    routing_key     text        not null,
+    -- the Kafka topic the event is published to (for example parkview.violation)
+    topic           text        not null,
+    -- the type of the event, sent as the event-type header (for example violation.created)
+    event_type      text        not null,
     -- the exact JSON the consumers receive (text, not jsonb: jsonb would reorder the keys)
     payload         text        not null,
     -- X-Request-Id of the request that caused the event, null when there was none

@@ -10,12 +10,8 @@ import com.parkview.ruleengine.domain.type.ViolationType;
 import com.parkview.ruleengine.dto.event.FineIssuedEvent;
 import com.parkview.ruleengine.dto.event.FineVoidedEvent;
 import org.junit.jupiter.api.Test;
-import org.springframework.amqp.core.Message;
-import org.springframework.amqp.core.MessageProperties;
-import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -26,7 +22,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** The outbox row of a fine event holds exactly the bytes the former direct publish put on the wire (the payload contents of the catalogue). */
+/** The outbox row of a fine event holds the JSON of the catalogue: the field names, their order and the number and date formats are pinned here. */
 class FineEventPayloadTest {
 
     private static final Instant NOW = Instant.parse("2026-10-09T10:00:00Z");
@@ -48,19 +44,19 @@ class FineEventPayloadTest {
 
         assertThat(row.getAggregateType()).isEqualTo("fine");
         assertThat(row.getAggregateId()).isEqualTo("11111111-2222-3333-4444-555555555555");
-        assertThat(row.getRoutingKey()).isEqualTo("fine.voided");
+        assertThat(row.getEventType()).isEqualTo("fine.voided");
         assertThat(row.getPayload()).contains("\"occurredAt\":\"2026-10-09T10:00:00Z\"").contains("\"plate\":\"ABC123\"");
     }
 
     @Test
-    void thePayloadIsByteIdenticalToWhatTheAmqpJsonConverterProducedBefore() {
-        FineIssuedEvent payload = new FineIssuedEvent(UUID.randomUUID(), UUID.randomUUID(), "ABC123", null, "z1", "Storgatan 1", "z1", "Storgatan 1",
+    void thePayloadIsTheExactJsonOfTheCatalogue() {
+        FineIssuedEvent payload = new FineIssuedEvent(UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001"), UUID.fromString("bbbbbbbb-0000-0000-0000-000000000002"),
+                "ABC123", null, "z1", "Storgatan 1", "z1", "Storgatan 1",
                 new BigDecimal("700.00"), "SEK", NOW.toEpochMilli(), ViolationType.WRONG_PERMIT, null);
-        Message before = new Jackson2JsonMessageConverter(mapper).toMessage(payload, new MessageProperties());
 
         OutboxEvent row = enqueue(payload);
 
-        assertThat(row.getPayload()).isEqualTo(new String(before.getBody(), StandardCharsets.UTF_8));
+        assertThat(row.getPayload()).isEqualTo("{\"fineId\":\"aaaaaaaa-0000-0000-0000-000000000001\",\"violationId\":\"bbbbbbbb-0000-0000-0000-000000000002\",\"plate\":\"ABC123\",\"userId\":null,\"zoneId\":\"z1\",\"zoneAddress\":\"Storgatan 1\",\"siteId\":\"z1\",\"siteAddress\":\"Storgatan 1\",\"amount\":700.00,\"currency\":\"SEK\",\"timestamp\":1791540000000,\"violationType\":\"WRONG_PERMIT\",\"sessionId\":null}");
         assertThat(row.getPayload()).contains("\"amount\":700.00").contains("\"currency\":\"SEK\"").contains("\"userId\":null")
                 .contains("\"violationType\":\"WRONG_PERMIT\"").contains("\"sessionId\":null");
     }

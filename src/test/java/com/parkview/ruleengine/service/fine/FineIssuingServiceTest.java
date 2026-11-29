@@ -1,6 +1,6 @@
 package com.parkview.ruleengine.service.fine;
 
-import com.parkview.ruleengine.config.RabbitConfig;
+import com.parkview.ruleengine.messaging.RuleEvents;
 import com.parkview.ruleengine.config.RuleEngineProperties;
 import com.parkview.ruleengine.domain.Fine;
 import com.parkview.ruleengine.domain.Violation;
@@ -65,7 +65,7 @@ class FineIssuingServiceTest extends FineServiceTestBase {
         assertThat(fine.getUserId()).isEqualTo(owner);
 
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
-        verify(events).enqueue(eq(FineEvents.AGGREGATE_FINE), eq(fine.getId()), eq(RabbitConfig.VIOLATION_EXCHANGE), eq("fine.issued"),
+        verify(events).enqueue(eq(FineEvents.AGGREGATE_FINE), eq(fine.getId()), eq(RuleEvents.VIOLATION_TOPIC), eq("fine.issued"),
                 payload.capture());
         FineIssuedEvent event = (FineIssuedEvent) payload.getValue();
         assertThat(event.fineId()).isEqualTo(fine.getId());
@@ -92,7 +92,7 @@ class FineIssuingServiceTest extends FineServiceTestBase {
 
         assertThat(fine.getSessionId()).isEqualTo(sessionId);
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
-        verify(events).enqueue(eq(FineEvents.AGGREGATE_FINE), eq(fine.getId()), eq(RabbitConfig.VIOLATION_EXCHANGE), eq("fine.issued"),
+        verify(events).enqueue(eq(FineEvents.AGGREGATE_FINE), eq(fine.getId()), eq(RuleEvents.VIOLATION_TOPIC), eq("fine.issued"),
                 payload.capture());
         assertThat(((FineIssuedEvent) payload.getValue()).sessionId()).isEqualTo(sessionId);
     }

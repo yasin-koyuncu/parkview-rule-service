@@ -128,13 +128,8 @@ class RuleKafkaListenersTest {
     }
 
     @Test
-    void kafkaIsTheDefaultAndTheAmqpListenersExistOnlyWhenRabbitMqIsAskedFor() {
-        ConditionalOnProperty kafka = RuleKafkaListeners.class.getAnnotation(ConditionalOnProperty.class);
-        ConditionalOnProperty amqp = AmqpRuleListeners.class.getAnnotation(ConditionalOnProperty.class);
-
-        assertThat(kafka.havingValue()).isEqualTo("kafka");
-        assertThat(kafka.matchIfMissing()).as("Kafka is the default since phase 4").isTrue();
-        assertThat(amqp.havingValue()).isEqualTo("amqp");
-        assertThat(amqp.matchIfMissing()).as("RabbitMQ is the way back, never the default").isFalse();
+    void theKafkaListenersAreAlwaysActive() {
+        assertThat(RuleKafkaListeners.class.getAnnotation(ConditionalOnProperty.class))
+                .as("Kafka is the only transport: no condition may switch the listeners off").isNull();
     }
 }

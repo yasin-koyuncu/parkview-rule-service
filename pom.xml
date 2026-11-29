@@ -35,13 +35,13 @@
             <groupId>com.parkview.platform</groupId>
             <artifactId>parkview-service-starter</artifactId>
         </dependency>
-        <!-- transactional outbox: entity, repository, OutboxService, scheduled relay with publisher confirms, clean-up, metrics -->
+        <!-- transactional outbox: entity, repository, OutboxService, scheduled relay to Kafka, clean-up, metrics -->
         <dependency>
             <groupId>com.parkview.platform</groupId>
             <artifactId>parkview-outbox</artifactId>
         </dependency>
         <dependency>
-            <!-- reading events from Kafka (parkview.messaging.consumer=kafka, ADR 0021 of parkview-e2e) -->
+            <!-- reading events from Kafka, the only transport (ADR 0021 of parkview-e2e) -->
             <groupId>com.parkview.platform</groupId>
             <artifactId>parkview-messaging</artifactId>
         </dependency>
@@ -49,10 +49,6 @@
         <dependency>
             <groupId>com.parkview.platform</groupId>
             <artifactId>parkview-domain</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-amqp</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -122,11 +118,6 @@
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>postgresql</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.testcontainers</groupId>
-            <artifactId>rabbitmq</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

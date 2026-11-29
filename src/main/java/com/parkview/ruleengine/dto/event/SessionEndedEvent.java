@@ -8,7 +8,7 @@ import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
 
 /**
- * Consumed: {@code session.ended} on exchange {@code parkview.session}, published by session-service when a parking
+ * Consumed: {@code session.ended} on topic {@code parkview.session}, published by session-service when a parking
  * session ends (the vehicle left, or an operator ended it). Only the fields rule-service needs are read; the others
  * (session id, cost, ...) are ignored. A session needs at least one of {@code siteId} and {@code zoneId}.
  *

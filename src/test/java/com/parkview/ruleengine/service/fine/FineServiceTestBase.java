@@ -3,7 +3,7 @@ package com.parkview.ruleengine.service.fine;
 import com.parkview.ruleengine.client.PlateOwnerDirectory;
 import com.parkview.ruleengine.client.SiteDirectory;
 import com.parkview.ruleengine.client.ZoneDirectory;
-import com.parkview.ruleengine.config.RabbitConfig;
+import com.parkview.ruleengine.messaging.RuleEvents;
 import com.parkview.ruleengine.domain.Fine;
 import com.parkview.ruleengine.domain.FineAction;
 import com.parkview.ruleengine.domain.type.ViolationType;
@@ -81,9 +81,9 @@ abstract class FineServiceTestBase {
         return captor.getValue();
     }
 
-    protected Object publishedPayload(String routingKey) {
+    protected Object publishedPayload(String eventType) {
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
-        verify(events).enqueue(eq(FineEvents.AGGREGATE_FINE), any(UUID.class), eq(RabbitConfig.VIOLATION_EXCHANGE), eq(routingKey),
+        verify(events).enqueue(eq(FineEvents.AGGREGATE_FINE), any(UUID.class), eq(RuleEvents.VIOLATION_TOPIC), eq(eventType),
                 payload.capture());
         return payload.getValue();
     }
