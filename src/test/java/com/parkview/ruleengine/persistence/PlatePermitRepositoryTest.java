@@ -1,6 +1,7 @@
 package com.parkview.ruleengine.persistence;
 
 import com.parkview.platform.domain.Place;
+import com.parkview.ruleengine.client.ZoneDirectory;
 import com.parkview.ruleengine.domain.PlatePermit;
 import com.parkview.ruleengine.dto.request.CreatePermitRequest;
 import com.parkview.ruleengine.repository.PlatePermitRepository;
@@ -15,6 +16,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -24,9 +26,12 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 @Testcontainers
 @DataJpaTest
@@ -49,6 +54,9 @@ class PlatePermitRepositoryTest {
         }
     }
 
+    /** PermitService asks it for the site of a zone; the tests use zone ids that are their own site. */
+    @MockitoBean
+    ZoneDirectory zoneDirectory;
     @Autowired
     PlatePermitRepository repository;
     @Autowired
@@ -58,6 +66,7 @@ class PlatePermitRepositoryTest {
 
     @BeforeEach
     void clean() {
+        when(zoneDirectory.siteOf(anyString())).thenAnswer(inv -> Optional.of(inv.getArgument(0)));
         jdbc.update("delete from plate_permits");
     }
 
@@ -123,7 +132,7 @@ class PlatePermitRepositoryTest {
     }
 
     @Test
-    void serviceSearchFiltersByPlateZoneAndVisibleZones() {
+    void serviceSearchFiltersByPlateZoneAndVisibleSites() {
         service.grant(new CreatePermitRequest("ABC 123", "resident", "z1", null, null), "op");
         service.grant(new CreatePermitRequest("ABC123", "visitor", "z2", null, null), "op");
         service.grant(new CreatePermitRequest("ABC123", "resident", null, null, null), "op");

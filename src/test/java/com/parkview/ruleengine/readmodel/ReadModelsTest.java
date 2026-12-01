@@ -262,7 +262,6 @@ class ReadModelsTest {
         List<ParkingSpotView> found = spots.findPolygonSpotsOutsideViews("z1");
 
         assertThat(found).extracting(ParkingSpotView::getId).containsExactly(legacy);
-        assertThat(spots.findPolygonSpotsOutsideViews("z1")).hasSize(2);
     }
 
     @Test
@@ -276,10 +275,12 @@ class ReadModelsTest {
     }
 
     @Test
-    void thePlacementViewIsAnImmutableSubselectSoSchemaValidationDoesNotNeedItsColumns() {
+    void thePlacementViewIsAnImmutableMappingOfThePublishedSpotView() {
         assertThat(SpotPlacementView.class.isAnnotationPresent(Immutable.class)).isTrue();
-        assertThat(SpotPlacementView.class.isAnnotationPresent(org.hibernate.annotations.Subselect.class)).isTrue();
-        assertThat(SpotPlacementView.class.isAnnotationPresent(Table.class)).isFalse();
+        assertThat(SpotPlacementView.class.isAnnotationPresent(org.hibernate.annotations.Subselect.class)).isFalse();
+        Table table = SpotPlacementView.class.getAnnotation(Table.class);
+        assertThat(table.schema()).isEqualTo("mapping");
+        assertThat(table.name()).isEqualTo("v_parking_spots");
         assertThat(Arrays.stream(SpotPlacementView.class.getMethods()).map(Method::getName)).noneMatch(name -> name.startsWith("set"));
         assertThat(Modifier.isProtected(SpotPlacementView.class.getDeclaredConstructors()[0].getModifiers())).isTrue();
     }

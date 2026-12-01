@@ -103,13 +103,21 @@ final class WebTestSupport {
     }
 
     static RequestPostProcessor token(String role, List<String> permissions, List<String> plates, List<String> zones, String subject) {
-        PLATES_OF_USER.put(subject, plates.stream().map(Plates::normalize).collect(Collectors.toUnmodifiableSet()));
-        SITES_OF_USER.put(subject, Set.copyOf(zones));
+        Set<String> normalizedPlates = plates.stream().map(Plates::normalize).collect(Collectors.toUnmodifiableSet());
+        Set<String> sites = Set.copyOf(zones);
         Map<String, Object> appMetadata = new HashMap<>(Map.of("role", role));
         if (permissions != null) {
             appMetadata.put("permissions", permissions);
         }
         Jwt jwt = Jwt.withTokenValue("token").header("alg", "ES256").subject(subject).claim("app_metadata", appMetadata).build();
-        return SecurityMockMvcRequestPostProcessors.authentication(new ParkviewJwtAuthenticationConverter().convert(jwt));
+        RequestPostProcessor authentication = SecurityMockMvcRequestPostProcessors.authentication(
+                new ParkviewJwtAuthenticationConverter().convert(jwt));
+        // The directories are keyed by subject and tokens of one test often share it: record the plates and sites when the
+        // request is made, not when the token is built, or the last token built would decide for all of them.
+        return request -> {
+            PLATES_OF_USER.put(subject, normalizedPlates);
+            SITES_OF_USER.put(subject, sites);
+            return authentication.postProcessRequest(request);
+        };
     }
 }
