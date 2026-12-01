@@ -29,8 +29,8 @@ jobs:
       - name: Build and test
         run: mvn -B -ntp verify
         env:
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.repository_owner }}
+          GITHUB_TOKEN: ${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Build Docker image
         # the same credentials as the BuildKit secret of the Dockerfile; written to the runner temp dir, removed afterwards
@@ -40,5 +40,5 @@ jobs:
           docker build --secret id=maven_settings,src="$RUNNER_TEMP/maven-settings.xml" -t rule-service:ci .
           rm -f "$RUNNER_TEMP/maven-settings.xml"
         env:
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.repository_owner }}
+          GITHUB_TOKEN: ${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
