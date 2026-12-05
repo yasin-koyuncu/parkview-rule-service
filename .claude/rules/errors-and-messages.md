@@ -12,7 +12,7 @@ last-verified: 2026-11-19
 * The `code` is stable (clients may switch on it) and written `<area>.<reason>` in lower camel case. Its text is the key of the same name in `messages/errors.properties` (English) and `messages/errors_sv.properties` (Swedish, plain UTF-8, no `\u` escapes).
 * Both bundles hold the same keys (`ErrorMessagesBundleTest`); `ApiExceptionHandlerLocaleTest` checks the language selection. Avoid apostrophes in texts: a text without parameters is used as is, one with parameters goes through `MessageFormat` where a literal apostrophe is `''`.
 * The bundle is chained under the platform bundle `parkview-errors*.properties`: do not repeat a platform key unless this service words it differently.
-* No stack trace, SQL or upstream body in a response. Dispute message and decision note are personal text: shown to the driver and staff, never logged, never in an event. No plate unmasked at INFO or above.
+* No stack trace, SQL or upstream body in a response. Dispute message and decision note are personal text: shown to the driver and staff, never logged, never in a stream (SSE) event. The decision note is in the Kafka event `fine.dispute.decided` for the notification-service only, because the driver reads it in the in-app notification (`FineDisputeDecidedEvent`, contract `events.json`). No plate unmasked at INFO or above.
 
 ## When it does NOT apply
 
