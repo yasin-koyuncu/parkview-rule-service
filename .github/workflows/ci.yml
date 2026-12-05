@@ -27,7 +27,8 @@ jobs:
 
       # Testcontainers (Postgres) uses the Docker daemon of the runner.
       - name: Build and test
-        run: mvn -B -ntp verify
+        # -U: the platform is a SNAPSHOT (GitHub Packages) and the restored Maven cache holds an older copy of it
+        run: mvn -B -ntp -U verify
         env:
           GITHUB_ACTOR: ${{ github.repository_owner }}
           GITHUB_TOKEN: ${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
