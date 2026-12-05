@@ -115,6 +115,41 @@ class HttpVehicleDirectoryTest {
     }
 
     @Test
+    void aCountryWithoutAProviderIsAnAnswerAndNotAFailure() {
+        server.expect(once(), requestTo("http://lookup.test/internal/v1/vehicles/AB123CD?country=IT"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                        .body("""
+                                {"type":"about:blank","title":"Unsupported country","status":400,"code":"country.unsupported"}
+                                """));
+
+        assertThat(directory.lookup("AB123CD", "IT")).isEmpty();
+        assertThat(directory.lookup("AB123CD", "IT")).isEmpty();
+        server.verify();
+        assertThat(registry.counter("ruleengine.vehicle.lookups.failed").count()).isZero();
+    }
+
+    @Test
+    void anotherBadRequestStaysAFailedLookup() {
+        server.expect(once(), requestTo("http://lookup.test/internal/v1/vehicles/AB123CD?country=IT"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                        .body("""
+                                {"status":400,"code":"plate.invalid"}
+                                """));
+
+        assertThat(directory.lookup("AB123CD", "IT")).isEmpty();
+        assertThat(registry.counter("ruleengine.vehicle.lookups.failed").count()).isEqualTo(1.0);
+    }
+
+    @Test
+    void aBadRequestWithoutAProblemBodyStaysAFailedLookup() {
+        server.expect(once(), requestTo("http://lookup.test/internal/v1/vehicles/AB123CD?country=IT"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST));
+
+        assertThat(directory.lookup("AB123CD", "IT")).isEmpty();
+        assertThat(registry.counter("ruleengine.vehicle.lookups.failed").count()).isEqualTo(1.0);
+    }
+
+    @Test
     void serverErrorsAndUnauthorizedCountAsFailedLookupsAndFailOpen() {
         server.expect(once(), requestTo("http://lookup.test/internal/v1/vehicles/AAA111?country=SE"))
                 .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));

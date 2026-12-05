@@ -99,8 +99,13 @@ class HttpVehicleDirectory implements VehicleDirectory {
         return cache.get(country + ':' + normalizedPlate, key -> fetch(normalizedPlate, country));
     }
 
+    /** The stable {@code code} of lookup-service when no provider handles the country of the plate (ADR 0025 D10). */
+    static final String UNSUPPORTED_COUNTRY_CODE = "country.unsupported";
+
     /**
-     * An unknown vehicle (404) is an answer, not a failure; every other problem (connection, timeout, 5xx through
+     * An unknown vehicle (404) and a country that has no registry provider (400 {@code country.unsupported}) are answers, not
+     * failures: the registry only enriches a decision, so a plate from a country without a provider is judged on what the camera
+     * saw (ADR 0025 D10). Every other problem (connection, timeout, 5xx through
      * {@link UpstreamCall}, another 4xx, an empty body) counts as a failed lookup and fails open.
      */
     private Optional<VehicleInfo> fetch(String plate, String country) {
@@ -118,8 +123,24 @@ class HttpVehicleDirectory implements VehicleDirectory {
         } catch (HttpClientErrorException.NotFound e) {
             log.debug("Vehicle {} is unknown to the registry", Plates.mask(plate));
             return Optional.empty();
+        } catch (HttpClientErrorException.BadRequest e) {
+            if (UNSUPPORTED_COUNTRY_CODE.equals(problemCode(e))) {
+                log.debug("No registry for the country {}, the vehicle {} is judged on what the camera saw", country, Plates.mask(plate));
+                return Optional.empty();
+            }
+            return failed(plate, e.toString());
         } catch (RuntimeException e) {
             return failed(plate, e.toString());
+        }
+    }
+
+    /** The {@code code} of a problem+json answer, null when the body has none (the logic never reads the text). */
+    private static String problemCode(HttpClientErrorException e) {
+        try {
+            ProblemBody body = e.getResponseBodyAs(ProblemBody.class);
+            return body == null ? null : body.code();
+        } catch (RuntimeException ignored) {
+            return null;
         }
     }
 
@@ -127,6 +148,10 @@ class HttpVehicleDirectory implements VehicleDirectory {
         metrics.lookupFailed();
         log.debug("Vehicle lookup for {} failed, the vehicle cannot be judged: {}", Plates.mask(plate), reason);
         return Optional.empty();
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record ProblemBody(String code) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
