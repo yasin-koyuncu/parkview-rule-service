@@ -1,5 +1,7 @@
 package com.parkview.ruleengine.service.retention;
 
+import com.parkview.platform.retention.RetentionLock;
+import com.parkview.platform.retention.RetentionRunner;
 import com.parkview.ruleengine.config.RetentionProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
@@ -38,7 +40,7 @@ class RetentionJobTest {
     void disabledTouchesNothing() {
         RetentionJob.Result result = job(false, false, lock).run();
 
-        assertThat(result.status()).isEqualTo(RetentionJob.Status.DISABLED);
+        assertThat(result.status()).isEqualTo(RetentionRunner.Status.DISABLED);
         verifyNoInteractions(retention);
     }
 
@@ -49,7 +51,7 @@ class RetentionJobTest {
 
         RetentionJob.Result result = job(true, true, lock).run();
 
-        assertThat(result.status()).isEqualTo(RetentionJob.Status.COMPLETED);
+        assertThat(result.status()).isEqualTo(RetentionRunner.Status.COMPLETED);
         assertThat(result.counts()).isEqualTo(counts);
         verify(retention, never()).run(any(), any(), any());
     }
@@ -60,7 +62,7 @@ class RetentionJobTest {
 
         RetentionJob.Result result = job(true, false, lock).run();
 
-        assertThat(result.status()).isEqualTo(RetentionJob.Status.COMPLETED);
+        assertThat(result.status()).isEqualTo(RetentionRunner.Status.COMPLETED);
         Instant cutoff = NOW.minus(java.time.Duration.ofDays(30));
         verify(retention).run(cutoff, cutoff, cutoff);
     }
@@ -69,7 +71,7 @@ class RetentionJobTest {
     void anotherInstanceHoldingTheLockSkipsTheRun() {
         RetentionJob.Result result = job(true, false, action -> false).run();
 
-        assertThat(result.status()).isEqualTo(RetentionJob.Status.SKIPPED);
+        assertThat(result.status()).isEqualTo(RetentionRunner.Status.SKIPPED);
         verifyNoInteractions(retention);
     }
 
@@ -77,7 +79,7 @@ class RetentionJobTest {
     void aFailureIsReportedAndNotThrown() {
         when(retention.run(any(), any(), any())).thenThrow(new IllegalStateException("boom"));
 
-        assertThat(job(true, false, lock).run().status()).isEqualTo(RetentionJob.Status.FAILED);
+        assertThat(job(true, false, lock).run().status()).isEqualTo(RetentionRunner.Status.FAILED);
     }
 
     @Test

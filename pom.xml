@@ -41,6 +41,11 @@
             <artifactId>parkview-outbox</artifactId>
         </dependency>
         <dependency>
+            <!-- data retention: the lock of one run at a time, the batch loop and the run skeleton -->
+            <groupId>com.parkview.platform</groupId>
+            <artifactId>parkview-retention</artifactId>
+        </dependency>
+        <dependency>
             <!-- reading events from Kafka, the only transport (ADR 0021 of parkview-e2e) -->
             <groupId>com.parkview.platform</groupId>
             <artifactId>parkview-messaging</artifactId>

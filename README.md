@@ -151,7 +151,7 @@ Services:
 * `FineIssuingService`: creates the fine of a due violation and freezes its evidence (inside the sweep transaction). `FineEvidenceService`: writes and reads the frozen evidence, builds the driver's explanation. `FineManagementService`: operator void and mark-paid. `FineSettlementService`: online payment. `FineQueryService`: reads, audit trail and the dispute state of fines. `FineEvents`: payload and event type of the fine events.
 * `DisputeService`: open, withdraw and decide a dispute (the void of a decision goes through `FineManagementService.voidFine`). `DisputeCloser`: the one place that ends a dispute (status, audit row, `fine.dispute.decided`). `DisputeQueryService`: reads and the operator list.
 * The outbox (`OutboxService`, relay, clean-up, entity) is the `parkview-outbox` module of `parkview-platform`; this service only has `FineEvents` (payloads and event types of the fine events) and calls `OutboxService.enqueue` in `ViolationEvents`.
-* `RetentionJob`, `RuleRetention`, `PostgresRetentionLock` (package `service.retention`): the data-retention job, its batch work and its advisory lock, see "Data retention".
+* `RetentionJob`, `RuleRetention` (package `service.retention`) and `RetentionLockConfig` (package `config`): the data-retention job, its batch work and the key of its advisory lock; the lock, the batch loop and the run skeleton are `parkview-retention` of the platform, see "Data retention".
 * `PermitService`: permits (the engine question `holdsAll` and operator CRUD). The engine reaches permits and rules through its own ports `PermitDirectory` and `RuleSource` (implemented by `PermitService` and `RuleCacheService`), so `engine` does not depend on `service`.
 
 Every fine command locks the row (`select ... for update`), writes its `fine_actions` row and its outbox event in the same transaction; the relay publishes the event after commit (see "Transactional outbox").
@@ -236,7 +236,7 @@ Used only when a decision needs it (spot type `ev`, or an applicable rule with a
 is unknown), at most once per observation. `GET {LOOKUP_SERVICE_URL}/internal/v1/vehicles/{plate}?country=<zones.country>`
 with `X-Internal-Api-Key` (`LOOKUP_INTERNAL_API_KEY`, the key of lookup-service); only `vehicleType` and `fuelType` are read (never owner data). Found vehicles are cached
 `parkview.lookup.cache-ttl-minutes`; "not found" and failed lookups for `negative-cache-ttl-seconds`.
-Explicit connect/read timeouts, no retries. The call goes through the platform `UpstreamCall`: a connection failure, a timeout or a 5xx is a failed lookup (counted, fails open), 404 is an unknown vehicle (not a failure). `parkview.rule-engine.vehicle-lookup-enabled=false` switches it off.
+Explicit connect/read timeouts, no retries. The call goes through the platform `UpstreamCall`: a connection failure, a timeout or a 5xx is a failed lookup (counted, fails open), 404 is an unknown vehicle (not a failure), and so is a 400 with the code `country.unsupported` (lookup-service has no provider for the country of the plate, ADR 0025 D10: the registry only enriches, the plate is judged on what the camera saw); any other 400 is a failed lookup. `parkview.rule-engine.vehicle-lookup-enabled=false` switches it off.
 
 ### Metrics
 

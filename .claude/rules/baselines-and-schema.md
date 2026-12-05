@@ -36,7 +36,7 @@ The schema `rules` and the role `svc_rule` (and the grants to the roles of the r
 
 ## Retention SQL
 
-`service/retention/RuleRetention` runs the clean-up of evidence references, closed records and unfined violations. It is off and dry-run by default and refuses to start enabled without the three period variables (`PARKVIEW_RETENTION_EVIDENCE`, `PARKVIEW_RETENTION_CLOSED_RECORDS`, `PARKVIEW_RETENTION_VIOLATIONS`). Keep every step bounded (`RetentionBatches`) and idempotent; counts and table names in logs, never plates.
+`service/retention/RuleRetention` runs the clean-up of evidence references, closed records and unfined violations. It is off and dry-run by default and refuses to start enabled without the three period variables (`PARKVIEW_RETENTION_EVIDENCE`, `PARKVIEW_RETENTION_CLOSED_RECORDS`, `PARKVIEW_RETENTION_VIOLATIONS`). Keep every step bounded (`RetentionBatches` of `parkview-retention`) and idempotent; counts and table names in logs, never plates.
 
 ## When it does NOT apply
 
