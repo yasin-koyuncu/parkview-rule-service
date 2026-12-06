@@ -1,9 +1,9 @@
 package com.parkview.ruleengine.mapper;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 import com.parkview.ruleengine.domain.Dispute;
 import com.parkview.ruleengine.domain.type.DisputeChannel;
 import com.parkview.ruleengine.domain.type.DisputeStatus;
@@ -34,7 +34,7 @@ class DisputeAndEvidenceMapperTest {
     private static final Instant DETECTED = Instant.parse("2026-10-09T09:45:00Z");
     private static final Instant ISSUED = Instant.parse("2026-10-09T10:00:00Z");
 
-    private final ObjectMapper json = new ObjectMapper().registerModule(new JavaTimeModule()).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    private final ObjectMapper json = JsonMapper.builder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
     private Violation violation;
     private Fine fine;
     private FineEvidence evidence;
@@ -134,7 +134,7 @@ class DisputeAndEvidenceMapperTest {
     void aFineWithoutEvidenceIsReportedAsNotRecorded() {
         JsonNode node = json.valueToTree(EvidenceMapper.toResponse(fine.getId(), null));
 
-        assertThat(node.fieldNames()).toIterable().containsExactlyInAnyOrder("recorded", "fineId");
+        assertThat(node.propertyNames()).containsExactlyInAnyOrder("recorded", "fineId");
         assertThat(node.get("recorded").asBoolean()).isFalse();
     }
 
@@ -143,7 +143,7 @@ class DisputeAndEvidenceMapperTest {
         ExplanationResponse response = EvidenceMapper.toExplanation(new FineExplanation(fine, evidence, "Storgatan 1", "Storgatan 1", DisputeStatus.OPEN));
 
         JsonNode node = json.valueToTree(response);
-        assertThat(node.fieldNames()).toIterable().containsExactlyInAnyOrder("fineId", "issuedAt", "amount", "currency", "zoneAddress", "siteAddress", "spotNumber",
+        assertThat(node.propertyNames()).containsExactlyInAnyOrder("fineId", "issuedAt", "amount", "currency", "zoneAddress", "siteAddress", "spotNumber",
                 "reasonCode", "reasonText", "ruleSummary", "detectedAt", "graceMinutes", "graceExpiredAt", "disputeStatus");
         assertThat(node.toString()).doesNotContain("snapshots/cam-1").doesNotContain(evidence.getDetectionIds().get(0)).doesNotContain("ABC123");
         assertThat(response.ruleSummary()).isEqualTo("A resident permit is required.");
@@ -159,7 +159,7 @@ class DisputeAndEvidenceMapperTest {
         var response = EvidenceMapper.toPublic(x);
 
         JsonNode node = json.valueToTree(response);
-        assertThat(node.fieldNames()).toIterable().containsExactlyInAnyOrder("fineId", "issuedAt", "amount", "currency", "status", "zoneAddress",
+        assertThat(node.propertyNames()).containsExactlyInAnyOrder("fineId", "issuedAt", "amount", "currency", "status", "zoneAddress",
                 "siteAddress", "spotNumber", "reasonCode", "reasonText", "ruleSummary", "detectedAt", "graceMinutes", "graceExpiredAt", "disputeStatus");
         assertThat(node.toString()).doesNotContain("snapshots/cam-1").doesNotContain(evidence.getDetectionIds().get(0)).doesNotContain("ABC123");
         assertThat(response.status()).isEqualTo("unpaid");

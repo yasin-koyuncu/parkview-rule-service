@@ -1,6 +1,6 @@
 package com.parkview.ruleengine.messaging;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.parkview.platform.messaging.KafkaEventDispatcher;
 import com.parkview.ruleengine.dto.event.MapUpdatedEvent;
 import com.parkview.ruleengine.dto.event.PaymentCompletedEvent;

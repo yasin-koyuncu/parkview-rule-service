@@ -1,7 +1,7 @@
 package com.parkview.ruleengine.web;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.parkview.platform.web.ApiExceptionHandler;
 import com.parkview.platform.web.BusinessRuleException;
 import com.parkview.platform.web.ConflictException;
@@ -31,7 +31,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  */
 class ApiExceptionHandlerLocaleTest {
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = tools.jackson.databind.json.JsonMapper.builder().build();
     private static final String OPEN_EN = "A review of this fine has already been requested and is still open.";
 
     @RestController

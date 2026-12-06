@@ -1,8 +1,8 @@
 package com.parkview.ruleengine.service.fine;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 import com.parkview.platform.outbox.OutboxEvent;
 import com.parkview.platform.outbox.OutboxEventRepository;
 import com.parkview.platform.outbox.OutboxService;
@@ -28,8 +28,9 @@ class FineEventPayloadTest {
     private static final Instant NOW = Instant.parse("2026-10-09T10:00:00Z");
 
     private final OutboxEventRepository repository = mock(OutboxEventRepository.class);
-    private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    private final ObjectMapper mapper = JsonMapper.builder()
+            .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .build();
     private final OutboxService service = new OutboxService(repository, mapper, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private OutboxEvent enqueue(Object payload) {
