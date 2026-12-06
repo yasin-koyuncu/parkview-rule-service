@@ -1,7 +1,7 @@
 package com.parkview.ruleengine.client.jpa;
 
 import com.parkview.platform.domain.Place;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.parkview.ruleengine.domain.value.ParkingSpot;
 import com.parkview.ruleengine.geometry.PolygonGeometry;
 import com.parkview.ruleengine.domain.value.ZoneInfo;
@@ -15,8 +15,8 @@ import com.parkview.ruleengine.readmodel.ZoneViewRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -71,7 +71,7 @@ class JpaDirectoriesTest {
         jdbc.update("delete from mapping.parking_spots");
         jdbc.update("delete from identity.user_plates");
         jdbc.update("delete from mapping.zones");
-        spots = new JpaSpotDirectory(spotViews, new ObjectMapper());
+        spots = new JpaSpotDirectory(spotViews, tools.jackson.databind.json.JsonMapper.builder().build());
         owners = new JpaPlateOwnerDirectory(plateViews);
         zones = new JpaZoneDirectory(zoneViews);
         rules = new JpaZoneRuleDirectory(ruleViews);

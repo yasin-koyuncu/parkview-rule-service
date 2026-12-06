@@ -6,8 +6,10 @@ import com.parkview.ruleengine.service.cache.RuleCacheService;
 import com.parkview.ruleengine.service.cache.SpotCacheService;
 import com.parkview.ruleengine.dto.event.MapUpdatedEvent;
 import com.parkview.ruleengine.dto.event.SessionEndedEvent;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 import com.parkview.ruleengine.dto.event.FineIssuedEvent;
 import com.parkview.ruleengine.dto.event.FinePaidEvent;
 import com.parkview.ruleengine.dto.event.FineVoidedEvent;
@@ -35,9 +37,11 @@ import static org.mockito.Mockito.when;
 
 class ListenersTest {
 
-    private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule())
-            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-            .configure(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
+    private final ObjectMapper mapper = JsonMapper.builder()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)   // as application.yml (spring.jackson.deserialization)
+            .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .build();
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     @Test
@@ -144,16 +148,16 @@ class ListenersTest {
         var fine = mapper.readTree(mapper.writeValueAsString(new FineIssuedEvent(
                 id, id, "ABC123", null, "z1", null, "z1", null, new BigDecimal("700.00"), "SEK", 1L, ViolationType.WRONG_VEHICLE_TYPE, id)));
 
-        assertThat(created.fieldNames()).toIterable().containsExactlyInAnyOrder("violationId", "plate", "zoneId",
+        assertThat(created.propertyNames()).containsExactlyInAnyOrder("violationId", "plate", "zoneId",
                 "zoneAddress", "siteId", "siteAddress", "cameraId", "userId", "spotId", "spotNumber", "violationType", "graceMinutes",
                 "timestamp", "sessionId");
         assertThat(created.get("sessionId").asText()).isEqualTo(id.toString());
         assertThat(created.get("violationType").asText()).isEqualTo("WRONG_PERMIT");
-        assertThat(resolved.fieldNames()).toIterable().containsExactlyInAnyOrder(
+        assertThat(resolved.propertyNames()).containsExactlyInAnyOrder(
                 "violationId", "plate", "zoneId", "siteId", "reason", "occurredAt");
         assertThat(resolved.get("reason").asText()).isEqualTo("CORRECTED");
         assertThat(resolved.get("occurredAt").asText()).isEqualTo("2026-10-09T10:00:00Z");
-        assertThat(fine.fieldNames()).toIterable().containsExactlyInAnyOrder(
+        assertThat(fine.propertyNames()).containsExactlyInAnyOrder(
                 "fineId", "violationId", "plate", "userId", "zoneId", "zoneAddress", "siteId", "siteAddress", "amount", "currency", "timestamp",
                 "violationType", "sessionId");
         assertThat(fine.get("sessionId").asText()).isEqualTo(id.toString());
@@ -169,14 +173,14 @@ class ListenersTest {
         var paid = mapper.readTree(mapper.writeValueAsString(new FinePaidEvent(id, "ABC123", "z1", "z1", new BigDecimal("700.00"), "SEK", "cash", at)));
         var voided = mapper.readTree(mapper.writeValueAsString(new FineVoidedEvent(id, "ABC123", "z1", "z1", at)));
 
-        assertThat(paid.fieldNames()).toIterable().containsExactlyInAnyOrder(
+        assertThat(paid.propertyNames()).containsExactlyInAnyOrder(
                 "fineId", "plate", "zoneId", "siteId", "amount", "currency", "method", "occurredAt");
         assertThat(paid.get("fineId").asText()).isEqualTo(id.toString());
         assertThat(paid.get("amount").decimalValue()).isEqualByComparingTo("700");
         assertThat(paid.get("currency").asText()).isEqualTo("SEK");
         assertThat(paid.get("method").asText()).isEqualTo("cash");
         assertThat(paid.get("occurredAt").asText()).isEqualTo("2026-10-09T10:00:00Z");
-        assertThat(voided.fieldNames()).toIterable().containsExactlyInAnyOrder("fineId", "plate", "zoneId", "siteId", "occurredAt");
+        assertThat(voided.propertyNames()).containsExactlyInAnyOrder("fineId", "plate", "zoneId", "siteId", "occurredAt");
         assertThat(voided.get("occurredAt").asText()).isEqualTo("2026-10-09T10:00:00Z");
     }
 

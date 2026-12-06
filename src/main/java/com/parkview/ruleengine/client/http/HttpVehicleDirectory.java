@@ -16,7 +16,7 @@ import com.parkview.ruleengine.engine.EngineMetrics;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
-import org.springframework.boot.http.client.ClientHttpRequestFactorySettings;
+import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -79,7 +79,7 @@ class HttpVehicleDirectory implements VehicleDirectory {
 
     /** Built from Boot's builder so the call is observed and carries the {@code traceparent} when tracing is on. */
     private static RestClient buildClient(RestClient.Builder clientBuilder, LookupProperties properties) {
-        var settings = ClientHttpRequestFactorySettings.defaults()
+        var settings = HttpClientSettings.defaults()
                 .withConnectTimeout(Duration.ofMillis(properties.connectTimeoutMs()))
                 .withReadTimeout(Duration.ofMillis(properties.readTimeoutMs()));
         RestClient.Builder builder = clientBuilder

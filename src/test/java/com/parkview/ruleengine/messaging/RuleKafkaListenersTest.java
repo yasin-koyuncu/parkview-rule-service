@@ -1,8 +1,8 @@
 package com.parkview.ruleengine.messaging;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.parkview.platform.domain.Place;
 import com.parkview.platform.messaging.InvalidEventException;
 import com.parkview.ruleengine.service.cache.RuleCacheService;
@@ -32,8 +32,10 @@ import static org.mockito.Mockito.when;
 /** The Kafka side of the four events of {@link ListenersTest}: the event type picks the handler, a map event is the business of every instance. */
 class RuleKafkaListenersTest {
 
-    private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule())
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private final ObjectMapper mapper = JsonMapper.builder()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)   // as application.yml (spring.jackson.deserialization)
+            .build();
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     private final DetectionService detection = mock(DetectionService.class);

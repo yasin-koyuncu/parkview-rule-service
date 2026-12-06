@@ -2,10 +2,16 @@ spring:
   application:
     name: rule-service
   http:
-    client:
-      # HttpURLConnection like before (no selector threads): Boot's RestClient.Builder, which the lookup-service client now starts from so
-      # that its calls are observed and carry traceparent, would otherwise build a JDK HttpClient first.
-      factory: simple
+    clients:
+      imperative:
+        # HttpURLConnection like before (no selector threads): Boot's RestClient.Builder, which the lookup-service client now starts from so
+        # that its calls are observed and carry traceparent, would otherwise build a JDK HttpClient first.
+        factory: simple
+  jackson:
+    deserialization:
+      # Jackson 3 refuses a missing or null value for a primitive creator parameter; Jackson 2 (Boot 3) read it as 0, and the Bean Validation of the
+      # event DTOs then rejected it. Kept so a Kafka payload without a number is still handled the same way.
+      fail-on-null-for-primitives: false
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/parkview}
     username: ${DB_USER:svc_rule}
