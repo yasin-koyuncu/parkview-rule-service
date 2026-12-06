@@ -19,11 +19,11 @@ esac
 echo "$repo: branch $branch ($meaning)"
 
 if [ -f pom.xml ]; then
-  lib="$HOME/.m2/repository/com/parkview/platform/parkview-parent/2.0.0-SNAPSHOT"
+  lib="$HOME/.m2/repository/com/parkview/platform/parkview-parent/2.0.0"
   if [ -d "$lib" ]; then
-    echo "parkview-platform 2.0.0-SNAPSHOT: installed in ~/.m2 (host builds resolve it; Docker builds need the maven_settings secret)"
+    echo "parkview-platform 2.0.0: installed in ~/.m2 (host builds resolve it; Docker builds need the maven_settings secret)"
   else
-    echo "parkview-platform 2.0.0-SNAPSHOT: NOT in ~/.m2 - run mvn install in the parkview-platform repo first, or the build needs a GitHub Packages token"
+    echo "parkview-platform 2.0.0: NOT in ~/.m2 - the build needs a GitHub Packages token (settings.xml, id github), or mvn install of a SNAPSHOT in the parkview-platform repo"
   fi
   echo "Compile with the mvn helper, never plain mvn (the default JDK is 8; the services need 21, the gateway 24)."
 fi
