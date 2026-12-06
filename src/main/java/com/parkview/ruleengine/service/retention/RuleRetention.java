@@ -1,5 +1,7 @@
 package com.parkview.ruleengine.service.retention;
 
+import com.parkview.platform.retention.RetentionBatches;
+import com.parkview.platform.retention.RetentionRunner;
 import com.parkview.ruleengine.config.RetentionProperties;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -9,6 +11,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.IntSupplier;
 
 /**
@@ -49,7 +54,24 @@ public class RuleRetention {
     private static final String VIOLATIONS_DUE = "resolved_at is not null and fine_issued_at is null and resolved_at < :cutoff";
 
     /** What one run did, or in a dry run would do. */
-    public record Counts(long evidence, long disputes, long fines, long actions, long violations, boolean backlogRemains) {
+    public record Counts(long evidence, long disputes, long fines, long actions, long violations, boolean backlogRemains)
+            implements RetentionRunner.Counts {
+        @Override
+        public Map<String, Long> rowsByTable() {
+            Map<String, Long> rows = new LinkedHashMap<>();
+            rows.put("fine_evidence", evidence);
+            rows.put("fine_disputes", disputes);
+            rows.put("fines", fines);
+            rows.put("fine_actions", actions);
+            rows.put("spot_violations", violations);
+            return rows;
+        }
+
+        /** Violations without a fine are deleted; everything else is anonymised. */
+        @Override
+        public Set<String> deletedTables() {
+            return Set.of("spot_violations");
+        }
     }
 
     private final NamedParameterJdbcTemplate jdbc;

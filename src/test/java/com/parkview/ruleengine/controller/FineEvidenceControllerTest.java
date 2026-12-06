@@ -6,17 +6,14 @@ import com.parkview.ruleengine.domain.FineEvidence;
 import com.parkview.ruleengine.domain.Violation;
 import com.parkview.ruleengine.domain.type.ViolationType;
 import com.parkview.ruleengine.client.ZoneDirectory;
-import com.parkview.ruleengine.security.AccessPolicy;
-import com.parkview.ruleengine.security.CurrentUser;
-import com.parkview.ruleengine.security.JwtSecurityConfig;
 import com.parkview.ruleengine.service.fine.FineEvidenceService;
 import com.parkview.ruleengine.service.fine.FineExplanation;
 import com.parkview.ruleengine.service.fine.FineQueryService;
-import com.parkview.ruleengine.web.ResourceNotFoundException;
+import com.parkview.platform.web.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -44,7 +41,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Evidence (operators, with snapshots) and explanation (driver and operators, plain language only). */
 @WebMvcTest(FineEvidenceController.class)
-@Import({JwtSecurityConfig.class, AccessPolicy.class, CurrentUser.class, WebTestSupport.TestPlates.class, WebTestSupport.TestSites.class, FineAccess.class})
+@PlatformWebSlice
+@Import(FineAccess.class)
 @TestPropertySource(properties = {
         "parkview.security.issuer=http://issuer.test/auth/v1",
         "parkview.security.internal-api-key=" + WebTestSupport.INTERNAL_KEY})
@@ -124,7 +122,7 @@ class FineEvidenceControllerTest {
                 .andExpect(jsonPath("$.decisionBasis").value("automatic"))
                 .andExpect(jsonPath("$.detectionIds[0]").value(DETECTION_ID.toString()))
                 .andExpect(jsonPath("$.imagePaths[0]").value("snapshots/cam-1/a.jpg"))
-                .andExpect(jsonPath("$.length()").value(17));
+                .andExpect(jsonPath("$.length()").value(19));
     }
 
     @Test
@@ -195,7 +193,7 @@ class FineEvidenceControllerTest {
                 .andExpect(jsonPath("$.detectionIds").doesNotExist())
                 .andExpect(jsonPath("$.plate").doesNotExist())
                 .andExpect(jsonPath("$.minConfidence").doesNotExist())
-                .andExpect(jsonPath("$.length()").value(12));
+                .andExpect(jsonPath("$.length()").value(14));
     }
 
     @Test
@@ -226,6 +224,6 @@ class FineEvidenceControllerTest {
                 .andExpect(jsonPath("$.graceExpiredAt").value(nullValue()))
                 .andExpect(jsonPath("$.disputeStatus").value(nullValue()))
                 .andExpect(jsonPath("$.zoneAddress").value("Storgatan 1"))
-                .andExpect(jsonPath("$.length()").value(12));
+                .andExpect(jsonPath("$.length()").value(14));
     }
 }

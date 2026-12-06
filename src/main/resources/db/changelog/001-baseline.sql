@@ -1,6 +1,6 @@
 -- liquibase formatted sql
 
--- The schema of rule-service (schema `rules`, role `svc_rule`, ADR 0010). The schema, the role and the grants to the Supabase roles are
+-- The schema of rule-service (schema `rules`, role `svc_rule`, ADR 0010). The schema and the role are
 -- created by the infrastructure, not here, names are unqualified and resolve through the default schema of Liquibase and the search_path
 -- of the role.
 --
@@ -135,6 +135,22 @@ create index fine_disputes_fine_opened_idx on fine_disputes (fine_id, opened_at 
 create index fine_disputes_site_opened_idx on fine_disputes (site_id, opened_at desc);
 create index fine_disputes_zone_opened_idx on fine_disputes (zone_id, opened_at desc);
 
+-- One row per look-up on the public fine page (ADR 0020): the counter of wrong plates per fine number and the audit of the page. No plate is
+-- stored, the address of the caller only as a keyed hash. `fine_id` has no foreign key on purpose: a number that does not exist is counted
+-- like one that does, so the page cannot be used to find out which fines exist. The service deletes the rows after
+-- `parkview.public-lookup.keep`.
+create table fine_public_lookups (
+  id          bigint generated always as identity primary key,
+  fine_id     uuid        not null,
+  at          timestamptz not null default now(),
+  outcome     text        not null,
+  client_hash text,
+  constraint fine_public_lookups_outcome_check check (outcome in ('ok','not_found','locked'))
+);
+
+create index fine_public_lookups_fine_at_idx on fine_public_lookups (fine_id, at desc);
+create index fine_public_lookups_at_idx on fine_public_lookups (at);
+
 -- Permits that allow a plate to park in spots that require a given permit type. site_id null = every site, zone_id null = the whole site.
 create table plate_permits (
   id           uuid primary key default gen_random_uuid(),
@@ -219,7 +235,7 @@ create index spot_violations_resolved_idx
 -- Transactional outbox: every event is a row written in the same transaction as the state change, a scheduled relay publishes the rows
 -- (publisher confirms, retry with back-off) and the clean-up job removes old published rows.
 -- `seq` gives a strict insertion order (the relay delivers the events of one aggregate - a fine or a violation - in that order),
--- `request_id` keeps the x-request-id header of the request that caused the event, the row id is the AMQP messageId (idempotency key for
+-- `request_id` keeps the x-request-id header of the request that caused the event, the row id is the `message-id` header (idempotency key for
 -- consumers), `payload` is the exact JSON the consumers receive (text, not jsonb: jsonb would reorder the keys).
 create table outbox_events (
     id              uuid primary key default gen_random_uuid(),
@@ -227,8 +243,10 @@ create table outbox_events (
     seq             bigint generated always as identity unique,
     aggregate_type  text        not null,
     aggregate_id    text        not null,
-    exchange        text        not null,
-    routing_key     text        not null,
+    -- the Kafka topic the event is published to (for example parkview.violation)
+    topic           text        not null,
+    -- the type of the event, sent as the event-type header (for example violation.created)
+    event_type      text        not null,
     -- the exact JSON the consumers receive (text, not jsonb: jsonb would reorder the keys)
     payload         text        not null,
     -- X-Request-Id of the request that caused the event, null when there was none
@@ -266,7 +284,7 @@ create trigger fine_evidence_immutable
 
 -- changeset parkview:3-published-views runOnChange:true splitStatements:false
 -- The published read views (ADR 0010, section 4), re-created whenever this changeset changes. Only the columns that the readers use, nothing
--- else: ingestion-service reads them through PostgREST (role service_role). v_fines gives it the picture and the site of a fine to authorise a
+-- else: ingestion-service reads them (as svc_ingestion). v_fines gives it the picture and the site of a fine to authorise a
 -- request for the picture, v_fine_evidence the detections and pictures that are evidence of a fine, so that its retention keeps them.
 -- Nobody else reads this schema. The grants are skipped when the role does not exist, so that a missing role does not fail the changelog
 -- (the infrastructure creates the roles).
@@ -283,10 +301,10 @@ select detection_ids, image_paths
 
 do $$
 begin
-  if exists (select from pg_roles where rolname = 'service_role') then
-    execute format('grant usage on schema %I to service_role', current_schema());
-    execute format('grant select on %I.v_fines to service_role', current_schema());
-    execute format('grant select on %I.v_fine_evidence to service_role', current_schema());
+  if exists (select from pg_roles where rolname = 'svc_ingestion') then
+    execute format('grant usage on schema %I to svc_ingestion', current_schema());
+    execute format('grant select on %I.v_fines to svc_ingestion', current_schema());
+    execute format('grant select on %I.v_fine_evidence to svc_ingestion', current_schema());
   end if;
 end
 $$;

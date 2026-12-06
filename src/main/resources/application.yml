@@ -1,30 +1,23 @@
 spring:
   application:
     name: rule-service
-  autoconfigure:
-    exclude:
-      # Tracing is part of the application only when TRACING_ENABLED=true: TracingConfig imports this back in then.
-      - org.springframework.boot.actuate.autoconfigure.tracing.OpenTelemetryTracingAutoConfiguration
   http:
-    client:
-      # HttpURLConnection like before (no selector threads): Boot's RestClient.Builder, which the lookup-service client now starts from so
-      # that its calls are observed and carry traceparent, would otherwise build a JDK HttpClient first.
-      factory: simple
-  web:
-    locale: en                    # texts of API errors: Accept-Language decides, English when it is missing or unknown
-    locale-resolver: accept-header
-  threads:
-    virtual:
-      enabled: true
+    clients:
+      imperative:
+        # HttpURLConnection like before (no selector threads): Boot's RestClient.Builder, which the lookup-service client now starts from so
+        # that its calls are observed and carry traceparent, would otherwise build a JDK HttpClient first.
+        factory: simple
+  jackson:
+    deserialization:
+      # Jackson 3 refuses a missing or null value for a primitive creator parameter; Jackson 2 (Boot 3) read it as 0, and the Bean Validation of the
+      # event DTOs then rejected it. Kept so a Kafka payload without a number is still handled the same way.
+      fail-on-null-for-primitives: false
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/parkview}
     username: ${DB_USER:svc_rule}
     password: ${DB_PASS}
     hikari:
-      maximum-pool-size: ${DB_POOL_SIZE:10}
-      minimum-idle: 2
       connection-timeout: 5000
-      max-lifetime: 1500000
   jpa:
     open-in-view: false
     show-sql: false
@@ -44,94 +37,32 @@ spring:
     # (search_path = rules, public) are created by the infrastructure
     default-schema: ${DB_SCHEMA:rules}
     liquibase-schema: ${DB_SCHEMA:rules}
-  rabbitmq:
-    host: ${RABBIT_HOST:localhost}
-    port: ${RABBIT_PORT:5672}
-    username: ${RABBIT_USER:guest}
-    password: ${RABBIT_PASS:guest}
-    publisher-confirm-type: correlated
-    publisher-returns: true
-    listener:
-      simple:
-        observation-enabled: ${TRACING_ENABLED:false}   # listeners continue the publisher's trace
-        prefetch: 20
-        default-requeue-rejected: false
-        retry:
-          enabled: true
-          # ~2.5 min in total (2s, 6s, 18s, 54s, 60s between 6 attempts): long enough for a database restart or failover, so that
-          # payment.completed.fine is not dead-lettered by a blip while the money is already taken
-          initial-interval: ${RABBIT_RETRY_INITIAL_INTERVAL:2s}
-          multiplier: ${RABBIT_RETRY_MULTIPLIER:3.0}
-          max-interval: ${RABBIT_RETRY_MAX_INTERVAL:60s}
-          max-attempts: ${RABBIT_RETRY_MAX_ATTEMPTS:6}
-    template:
-      observation-enabled: ${TRACING_ENABLED:false}   # publishes inject traceparent into the message headers
-  lifecycle:
-    timeout-per-shutdown-phase: 30s
 
 server:
   port: ${PORT:8081}
-  shutdown: graceful
-  error:
-    include-message: never
-    include-stacktrace: never
-    include-binding-errors: never
-  compression:
-    enabled: true
-    min-response-size: 2KB
-  forward-headers-strategy: framework
   tomcat:
     max-http-form-post-size: 64KB
     max-swallow-size: 64KB
 
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info,prometheus
-  endpoint:
-    health:
-      probes:
-        enabled: true
-      show-details: never
-  metrics:
-    tags:
-      application: ${spring.application.name}
-  # Distributed tracing. Off unless TRACING_ENABLED=true: with it off there is no tracer, no exporter, no trace
-  # headers and no connection attempt (see TracingConfig). W3C traceparent over HTTP and AMQP; actuator spans are not exported.
-  tracing:
-    enabled: ${TRACING_ENABLED:false}
-    sampling:
-      probability: ${TRACING_SAMPLING:0.1}
-    propagation:
-      type: w3c
-  otlp:
-    tracing:
-      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/traces}
-
-springdoc:
-  api-docs:
-    enabled: ${DOCS_ENABLED:false}
-  swagger-ui:
-    enabled: ${DOCS_ENABLED:false}
-
-logging:
-  pattern:
-    level: "%5p [${spring.application.name:},%X{requestId:-}]"
+# Everything else that is the same in every service (graceful shutdown, virtual threads, server.error, compression, actuator exposure,
+# tracing switch, springdoc switch, log pattern, the parkview.security.* environment mapping, ...) comes from parkview-defaults.yml of
+# parkview-service-starter.
 
 parkview:
   docs:
     description: Parking violations, permits and fines
   security:
-    issuer: ${SUPABASE_URL}/auth/v1
-    audience: ${SUPABASE_AUDIENCE:authenticated}
-    # the OWN key of this service (callers hold it as RULE_INTERNAL_API_KEY); the previous one is accepted too during a rotation
-    internal-api-key: ${INTERNAL_API_KEY:}
-    internal-api-key-previous: ${INTERNAL_API_KEY_PREVIOUS:}
-    ops-api-key: ${OPS_API_KEY:}                  # non-health actuator (prometheus) and retention endpoints
-    public-paths: []
-  outbox:
-    unroutable-retry-window: ${OUTBOX_UNROUTABLE_RETRY_WINDOW:PT5M}   # an unroutable event is retried this long (consumer queue not declared yet), then parked
+    # issuer, audience and the keys come from the platform defaults (PARKVIEW_SECURITY_ISSUER, INTERNAL_API_KEY - callers hold it as RULE_INTERNAL_API_KEY -,
+    # INTERNAL_API_KEY_PREVIOUS, OPS_API_KEY for the non-health actuator and the retention endpoints)
+    # the public fine page (ADR 0020): the proof is the fine number and the plate in the request, checked by PublicFineService; the gateway lists it as PUBLIC too
+    public-paths: ["/api/v1/public/fines/*/lookup"]
+  # the public fine page: wrong plates per fine number, how long the look-up rows are kept (no plate in them), the key of the address hash
+  public-lookup:
+    max-failures: ${PUBLIC_LOOKUP_MAX_FAILURES:5}
+    window: ${PUBLIC_LOOKUP_WINDOW:PT15M}
+    keep: ${PUBLIC_LOOKUP_KEEP:P30D}
+    hash-salt: ${PUBLIC_LOOKUP_HASH_SALT:}      # set it in production; empty hashes the address without a key
+    prune-cron: ${PUBLIC_LOOKUP_PRUNE_CRON:0 35 3 * * *}
   rule-engine:
     iou-threshold: 0.85
     containment-threshold: 0.90

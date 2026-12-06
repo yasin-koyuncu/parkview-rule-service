@@ -1,10 +1,10 @@
 package com.parkview.ruleengine.controller;
 
-import com.parkview.ruleengine.security.AuthenticatedUser;
-import com.parkview.ruleengine.security.OperatorSites;
-import com.parkview.ruleengine.security.ParkviewJwtAuthenticationConverter;
+import com.parkview.platform.security.OperatorSites;
+import com.parkview.platform.security.PlateDirectory;
+import com.parkview.platform.security.Plates;
+import com.parkview.platform.security.servlet.ParkviewJwtAuthenticationConverter;
 import com.parkview.ruleengine.security.Permission;
-import com.parkview.ruleengine.security.PlateDirectory;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -92,7 +92,7 @@ final class WebTestSupport {
         return token(role, permissions, plates, zones, subject);
     }
 
-    /** A staff token carrying the permissions of the role, whose subject is a user id (UUID) like Supabase issues it, for commands that record who acted. */
+    /** A staff token carrying the permissions of the role, whose subject is a user id (UUID) like the identity provider issues it, for commands that record who acted. */
     static RequestPostProcessor actor(String role, List<String> zones) {
         return actor(role, permissionsOf(role), zones);
     }
@@ -103,13 +103,21 @@ final class WebTestSupport {
     }
 
     static RequestPostProcessor token(String role, List<String> permissions, List<String> plates, List<String> zones, String subject) {
-        PLATES_OF_USER.put(subject, plates.stream().map(AuthenticatedUser::normalizePlate).collect(Collectors.toUnmodifiableSet()));
-        SITES_OF_USER.put(subject, Set.copyOf(zones));
+        Set<String> normalizedPlates = plates.stream().map(Plates::normalize).collect(Collectors.toUnmodifiableSet());
+        Set<String> sites = Set.copyOf(zones);
         Map<String, Object> appMetadata = new HashMap<>(Map.of("role", role));
         if (permissions != null) {
             appMetadata.put("permissions", permissions);
         }
         Jwt jwt = Jwt.withTokenValue("token").header("alg", "ES256").subject(subject).claim("app_metadata", appMetadata).build();
-        return SecurityMockMvcRequestPostProcessors.authentication(new ParkviewJwtAuthenticationConverter().convert(jwt));
+        RequestPostProcessor authentication = SecurityMockMvcRequestPostProcessors.authentication(
+                new ParkviewJwtAuthenticationConverter().convert(jwt));
+        // The directories are keyed by subject and tokens of one test often share it: record the plates and sites when the
+        // request is made, not when the token is built, or the last token built would decide for all of them.
+        return request -> {
+            PLATES_OF_USER.put(subject, normalizedPlates);
+            SITES_OF_USER.put(subject, sites);
+            return authentication.postProcessRequest(request);
+        };
     }
 }

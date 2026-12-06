@@ -1,18 +1,18 @@
 package com.parkview.ruleengine.controller;
 
+import com.parkview.platform.security.Plates;
 import com.parkview.ruleengine.domain.type.DisputeStatus;
 import com.parkview.ruleengine.domain.Fine;
 import com.parkview.ruleengine.dto.response.FineActionResponse;
 import com.parkview.ruleengine.dto.response.FineResponse;
 import com.parkview.ruleengine.mapper.FineActionMapper;
 import com.parkview.ruleengine.mapper.FineMapper;
-import com.parkview.ruleengine.security.AccessPolicy;
-import com.parkview.ruleengine.security.AuthenticatedUser;
-import com.parkview.ruleengine.security.CurrentUser;
+import com.parkview.ruleengine.security.RuleAccessPolicy;
+import com.parkview.platform.security.servlet.AuthenticatedUser;
+import com.parkview.platform.security.servlet.CurrentUser;
 import com.parkview.ruleengine.service.fine.FineQueryService;
-import com.parkview.ruleengine.util.Plates;
-import com.parkview.ruleengine.web.PagedResponses;
-import com.parkview.ruleengine.web.ResourceNotFoundException;
+import com.parkview.platform.web.PagedResponses;
+import com.parkview.platform.web.ResourceNotFoundException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -49,7 +49,7 @@ public class FineController {
 
     private final FineQueryService fines;
     private final CurrentUser currentUser;
-    private final AccessPolicy accessPolicy;
+    private final RuleAccessPolicy accessPolicy;
 
     @GetMapping("/plate/{plate}")
     @PreAuthorize("hasRole('DRIVER') or hasAuthority('violation:read')")
@@ -67,7 +67,7 @@ public class FineController {
             @Parameter(description = "Page size, at most 500") @RequestParam(defaultValue = "100") int size) {
         AuthenticatedUser user = currentUser.require();
         accessPolicy.requirePlate(user, plate);
-        String normalized = Plates.normalize(plate);
+        String normalized = Plates.normalizeOrNull(plate);
         boolean withVoided = includeVoided && user.isOperatorOrAdmin();
         var pageable = PagedResponses.pageable(page, size, NEWEST_FIRST);
         List<String> sites = accessPolicy.siteScopeOf(user).orElse(null);

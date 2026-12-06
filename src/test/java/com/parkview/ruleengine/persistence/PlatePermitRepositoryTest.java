@@ -1,5 +1,7 @@
 package com.parkview.ruleengine.persistence;
 
+import com.parkview.platform.domain.Place;
+import com.parkview.ruleengine.client.ZoneDirectory;
 import com.parkview.ruleengine.domain.PlatePermit;
 import com.parkview.ruleengine.dto.request.CreatePermitRequest;
 import com.parkview.ruleengine.repository.PlatePermitRepository;
@@ -7,13 +9,14 @@ import com.parkview.ruleengine.service.violation.PermitService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -23,9 +26,12 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 @Testcontainers
 @DataJpaTest
@@ -48,6 +54,9 @@ class PlatePermitRepositoryTest {
         }
     }
 
+    /** PermitService asks it for the site of a zone; the tests use zone ids that are their own site. */
+    @MockitoBean
+    ZoneDirectory zoneDirectory;
     @Autowired
     PlatePermitRepository repository;
     @Autowired
@@ -57,6 +66,7 @@ class PlatePermitRepositoryTest {
 
     @BeforeEach
     void clean() {
+        when(zoneDirectory.siteOf(anyString())).thenAnswer(inv -> Optional.of(inv.getArgument(0)));
         jdbc.update("delete from plate_permits");
     }
 
@@ -122,7 +132,7 @@ class PlatePermitRepositoryTest {
     }
 
     @Test
-    void serviceSearchFiltersByPlateZoneAndVisibleZones() {
+    void serviceSearchFiltersByPlateZoneAndVisibleSites() {
         service.grant(new CreatePermitRequest("ABC 123", "resident", "z1", null, null), "op");
         service.grant(new CreatePermitRequest("ABC123", "visitor", "z2", null, null), "op");
         service.grant(new CreatePermitRequest("ABC123", "resident", null, null, null), "op");
@@ -142,8 +152,8 @@ class PlatePermitRepositoryTest {
     void permitServiceDecidesAtTheGivenInstant() {
         service.grant(new CreatePermitRequest("ABC123", "resident", "z1", NOW.plusSeconds(3600), null), "op");
 
-        assertThat(service.holdsAll("ABC123", "z1", "z1", List.of("resident"), NOW)).isFalse();
-        assertThat(service.holdsAll("ABC123", "z1", "z1", List.of("resident"), NOW.plusSeconds(3600))).isTrue();
+        assertThat(service.holdsAll("ABC123", Place.of("z1", "z1"), List.of("resident"), NOW)).isFalse();
+        assertThat(service.holdsAll("ABC123", Place.of("z1", "z1"), List.of("resident"), NOW.plusSeconds(3600))).isTrue();
     }
 
     @Test
@@ -154,8 +164,8 @@ class PlatePermitRepositoryTest {
 
         assertThat(repository.countHeldTypes("ABC123", List.of("resident", "disabled"), "z1", "z1", NOW)).isEqualTo(1);
         assertThat(repository.countHeldTypes("ABC123", List.of("resident", "disabled"), "z2", "z2", NOW)).isEqualTo(2);
-        assertThat(service.holdsAll("ABC123", "z1", "z1", List.of("Resident", "disabled"), NOW)).isFalse();
-        assertThat(service.holdsAll("ABC123", "z2", "z2", List.of("Resident", "DISABLED"), NOW)).isTrue();
-        assertThat(service.holdsAll("ABC123", "z2", "z2", List.of("resident", "RESIDENT"), NOW)).isTrue();
+        assertThat(service.holdsAll("ABC123", Place.of("z1", "z1"), List.of("Resident", "disabled"), NOW)).isFalse();
+        assertThat(service.holdsAll("ABC123", Place.of("z2", "z2"), List.of("Resident", "DISABLED"), NOW)).isTrue();
+        assertThat(service.holdsAll("ABC123", Place.of("z2", "z2"), List.of("resident", "RESIDENT"), NOW)).isTrue();
     }
 }

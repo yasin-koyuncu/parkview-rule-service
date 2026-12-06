@@ -1,12 +1,15 @@
 package com.parkview.ruleengine.messaging;
 
-import com.parkview.ruleengine.service.violation.ViolationService;
+import com.parkview.platform.domain.Place;
+import com.parkview.ruleengine.service.violation.ViolationResolver;
 import com.parkview.ruleengine.service.cache.RuleCacheService;
 import com.parkview.ruleengine.service.cache.SpotCacheService;
 import com.parkview.ruleengine.dto.event.MapUpdatedEvent;
 import com.parkview.ruleengine.dto.event.SessionEndedEvent;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 import com.parkview.ruleengine.dto.event.FineIssuedEvent;
 import com.parkview.ruleengine.dto.event.FinePaidEvent;
 import com.parkview.ruleengine.dto.event.FineVoidedEvent;
@@ -34,9 +37,11 @@ import static org.mockito.Mockito.when;
 
 class ListenersTest {
 
-    private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule())
-            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-            .configure(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
+    private final ObjectMapper mapper = JsonMapper.builder()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)   // as application.yml (spring.jackson.deserialization)
+            .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .build();
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     @Test
@@ -45,7 +50,7 @@ class ListenersTest {
         VehicleDetectedEvent event = new VehicleDetectedEvent("cam", "zone", "ABC123",
                 List.of(List.of(0.0, 0.0), List.of(1.0, 0.0), List.of(1.0, 1.0)), null, null, 1.0, 0.9, 1L, "car", null);
 
-        new VehicleEventListener(detection).onVehicleDetected(event);
+        new VehicleEventHandler(detection).onVehicleDetected(event);
 
         verify(detection).process(event);
     }
@@ -55,7 +60,7 @@ class ListenersTest {
         FineSettlementService fines = mock(FineSettlementService.class);
         UUID fineId = UUID.randomUUID();
 
-        new PaymentEventListener(fines).onPaymentCompleted(
+        new PaymentEventHandler(fines).onPaymentCompleted(
                 new PaymentCompletedEvent("p-1", fineId, "FINE", null, BigDecimal.TEN, "SEK", 1L));
 
         verify(fines).markPaidOnline(fineId, "p-1", BigDecimal.TEN, "SEK");
@@ -143,16 +148,16 @@ class ListenersTest {
         var fine = mapper.readTree(mapper.writeValueAsString(new FineIssuedEvent(
                 id, id, "ABC123", null, "z1", null, "z1", null, new BigDecimal("700.00"), "SEK", 1L, ViolationType.WRONG_VEHICLE_TYPE, id)));
 
-        assertThat(created.fieldNames()).toIterable().containsExactlyInAnyOrder("violationId", "plate", "zoneId",
+        assertThat(created.propertyNames()).containsExactlyInAnyOrder("violationId", "plate", "zoneId",
                 "zoneAddress", "siteId", "siteAddress", "cameraId", "userId", "spotId", "spotNumber", "violationType", "graceMinutes",
                 "timestamp", "sessionId");
         assertThat(created.get("sessionId").asText()).isEqualTo(id.toString());
         assertThat(created.get("violationType").asText()).isEqualTo("WRONG_PERMIT");
-        assertThat(resolved.fieldNames()).toIterable().containsExactlyInAnyOrder(
+        assertThat(resolved.propertyNames()).containsExactlyInAnyOrder(
                 "violationId", "plate", "zoneId", "siteId", "reason", "occurredAt");
         assertThat(resolved.get("reason").asText()).isEqualTo("CORRECTED");
         assertThat(resolved.get("occurredAt").asText()).isEqualTo("2026-10-09T10:00:00Z");
-        assertThat(fine.fieldNames()).toIterable().containsExactlyInAnyOrder(
+        assertThat(fine.propertyNames()).containsExactlyInAnyOrder(
                 "fineId", "violationId", "plate", "userId", "zoneId", "zoneAddress", "siteId", "siteAddress", "amount", "currency", "timestamp",
                 "violationType", "sessionId");
         assertThat(fine.get("sessionId").asText()).isEqualTo(id.toString());
@@ -168,28 +173,28 @@ class ListenersTest {
         var paid = mapper.readTree(mapper.writeValueAsString(new FinePaidEvent(id, "ABC123", "z1", "z1", new BigDecimal("700.00"), "SEK", "cash", at)));
         var voided = mapper.readTree(mapper.writeValueAsString(new FineVoidedEvent(id, "ABC123", "z1", "z1", at)));
 
-        assertThat(paid.fieldNames()).toIterable().containsExactlyInAnyOrder(
+        assertThat(paid.propertyNames()).containsExactlyInAnyOrder(
                 "fineId", "plate", "zoneId", "siteId", "amount", "currency", "method", "occurredAt");
         assertThat(paid.get("fineId").asText()).isEqualTo(id.toString());
         assertThat(paid.get("amount").decimalValue()).isEqualByComparingTo("700");
         assertThat(paid.get("currency").asText()).isEqualTo("SEK");
         assertThat(paid.get("method").asText()).isEqualTo("cash");
         assertThat(paid.get("occurredAt").asText()).isEqualTo("2026-10-09T10:00:00Z");
-        assertThat(voided.fieldNames()).toIterable().containsExactlyInAnyOrder("fineId", "plate", "zoneId", "siteId", "occurredAt");
+        assertThat(voided.propertyNames()).containsExactlyInAnyOrder("fineId", "plate", "zoneId", "siteId", "occurredAt");
         assertThat(voided.get("occurredAt").asText()).isEqualTo("2026-10-09T10:00:00Z");
     }
 
 
     @Test
     void sessionEndedResolvesTheViolationsOfThePlateInTheZoneUsingTheEndTime() {
-        ViolationService violations = mock(ViolationService.class);
+        ViolationResolver violations = mock(ViolationResolver.class);
         Instant ended = Instant.parse("2026-10-09T09:55:00Z");
 
-        new SessionEventListener(violations).onSessionEnded(new SessionEndedEvent("abc 123", "z1", ended, Instant.parse("2026-10-09T10:00:00Z")));
-        new SessionEventListener(violations).onSessionEnded(new SessionEndedEvent("ABC123", "z1", null, Instant.parse("2026-10-09T10:00:00Z")));
+        new SessionEventHandler(violations).onSessionEnded(new SessionEndedEvent("abc 123", "z1", ended, Instant.parse("2026-10-09T10:00:00Z")));
+        new SessionEventHandler(violations).onSessionEnded(new SessionEndedEvent("ABC123", "z1", null, Instant.parse("2026-10-09T10:00:00Z")));
 
-        verify(violations).resolveEnded("ABC123", null, "z1", ended);
-        verify(violations).resolveEnded("ABC123", null, "z1", Instant.parse("2026-10-09T10:00:00Z"));
+        verify(violations).resolveEnded("ABC123", Place.of(null, "z1"), ended);
+        verify(violations).resolveEnded("ABC123", Place.of(null, "z1"), Instant.parse("2026-10-09T10:00:00Z"));
     }
 
     @Test
@@ -216,17 +221,17 @@ class ListenersTest {
     void mapUpdatedNamingOnlyAZoneEvictsTheSiteOfThatZoneAndTheCataloguePayloadIsParsed() throws Exception {
         SpotCacheService cache = mock(SpotCacheService.class);
         RuleCacheService rules = mock(RuleCacheService.class);
-        when(rules.siteIdOf("z1")).thenReturn("s1");
+        when(rules.resolve(Place.of(null, "z1"))).thenReturn(Place.of("s1", "z1"));
         MapUpdatedEvent event = mapper.readValue("""
                 {"zoneId":"z1","versionNumber":7,"spotCount":12,"changeReason":"rollback","timestamp":1760000000000,"x":1}
                 """, MapUpdatedEvent.class);
 
-        ViolationService violations = mock(ViolationService.class);
+        ViolationResolver violations = mock(ViolationResolver.class);
 
-        new MapEventListener(cache, rules, violations).onMapUpdated(event);
+        new MapEventHandler(cache, rules, violations).onMapUpdated(event);
 
         verify(cache).evict("s1");
-        verify(rules).evict("s1", "z1");
+        verify(rules).evict(Place.of("s1", "z1"));
         verify(violations).resolveOfRemovedSpots("s1");
         assertThat(event.versionNumber()).isEqualTo(7);
         assertThat(validator.validate(event)).isEmpty();
@@ -237,16 +242,17 @@ class ListenersTest {
     void mapUpdatedPerSiteEvictsThatSite() throws Exception {
         SpotCacheService cache = mock(SpotCacheService.class);
         RuleCacheService rules = mock(RuleCacheService.class);
+        when(rules.resolve(Place.of("s1", null))).thenReturn(Place.of("s1", null));
         MapUpdatedEvent event = mapper.readValue("""
                 {"siteId":"s1","zoneId":null,"versionNumber":3,"spotCount":4,"changeReason":"site rule","timestamp":1}
                 """, MapUpdatedEvent.class);
 
-        ViolationService violations = mock(ViolationService.class);
+        ViolationResolver violations = mock(ViolationResolver.class);
 
-        new MapEventListener(cache, rules, violations).onMapUpdated(event);
+        new MapEventHandler(cache, rules, violations).onMapUpdated(event);
 
         verify(cache).evict("s1");
-        verify(rules).evict("s1", null);
+        verify(rules).evict(Place.of("s1", null));
         verify(violations).resolveOfRemovedSpots("s1");
         assertThat(validator.validate(event)).isEmpty();
     }
@@ -266,11 +272,11 @@ class ListenersTest {
 
     @Test
     void sessionEndedAtASiteResolvesTheViolationsThere() {
-        ViolationService violations = mock(ViolationService.class);
+        ViolationResolver violations = mock(ViolationResolver.class);
         Instant ended = Instant.parse("2026-10-09T09:55:00Z");
 
-        new SessionEventListener(violations).onSessionEnded(new SessionEndedEvent("ABC123", null, "s1", ended, null));
+        new SessionEventHandler(violations).onSessionEnded(new SessionEndedEvent("ABC123", null, "s1", ended, null));
 
-        verify(violations).resolveEnded("ABC123", "s1", null, ended);
+        verify(violations).resolveEnded("ABC123", Place.of("s1", null), ended);
     }
 }

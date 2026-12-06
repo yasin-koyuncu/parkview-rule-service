@@ -1,7 +1,7 @@
-# rule-service
+# parkview-rule-service
 
 Decides whether a parked vehicle breaks a parking rule and turns breaches into violations and fines.
-Part of the Park & View platform (engineering contract: `smart-parking-e2e/docs/platform-standards.md`).
+Part of the Park & View platform (engineering contract: `parkview-e2e/docs/platform-standards.md`).
 
 ## Responsibilities
 
@@ -17,7 +17,7 @@ Part of the Park & View platform (engineering contract: `smart-parking-e2e/docs/
   every online payment is kept in an audit trail (`fine_actions`) and announced with `fine.voided` / `fine.paid`.
 * Freezes the evidence of every fine when it is issued (`fine_evidence`) and lets a driver (or an operator on the phone with a driver) ask a
   person to review a fine, a **dispute**: while it is open the fine cannot be paid, an operator with `fine:manage` upholds or voids the fine
-  with a written reason, everything is audited. Fines stay automatic; humans can always review the decision (ADR 0005 in smart-parking-e2e).
+  with a written reason, everything is audited. Fines stay automatic; humans can always review the decision (ADR 0005 in parkview-e2e).
 * Publishes every event through a transactional outbox (`outbox_events`), written in the transaction of the state change.
 
 ## Architecture position
@@ -80,13 +80,12 @@ Jobs (safe on several instances):
   stays, one that a detection confirmed after the session ended is left alone (the vehicle is still there), a redelivered
   event finds nothing open.
 * `map.updated` (parking-mapping-service): the spots and rules of that site (legacy and every view) are evicted from the cache, so a
-  re-scan, rollback or "empty the area" applies to the next observation. Every instance has its own queue for this event
-  (`map.updated.rule-engine.instance-<uuid>`: not durable, exclusive, deleted with its connection, dead-lettered like the others), so every
-  instance evicts its own cache; with one shared queue only the instance that got the message would, and the others kept the old spots
-  for the whole TTL. An event published while an instance is down is not needed: its cache starts empty. A site without spots is cached for
+  re-scan, rollback or "empty the area" applies to the next observation. Every instance reads this event in a consumer group of its own
+  (`rule-service.<random>`, from the end of the topic), so every instance evicts its own cache; with one shared group only the instance
+  that got the record would, and the others kept the old spots for the whole TTL. An event published while an instance is down is not needed: its cache starts empty. A site without spots is cached for
   `spot-cache-negative-ttl-seconds` only.
   After the eviction the listener closes the active violations of the site whose spot is no longer in `mapping.v_parking_spots`
-  (`ViolationService.resolveOfRemovedSpots`, resolved as `LEFT`, `violation.resolved` is published): no foreign key to the spots of
+  (`ViolationResolver.resolveOfRemovedSpots`, resolved as `LEFT`, `violation.resolved` is published): no foreign key to the spots of
   another service takes them along (ADR 0010). A violation that already has a fine stays as it is. A violation opened from a stale
   cache in the instant before the eviction is closed by the stale sweep, since no detection can confirm it any more. A violation
   whose zone is deleted needs nothing: it belongs to its site and is still valid.
@@ -117,29 +116,43 @@ and disputes belong to a site (`site_id`) and only optionally to a zone (`zone_i
   columns of the catalogue views of parking-mapping-service, session-service and ingestion-service; the startup schema validation
   fails when a view is missing, so deploy rule-service after them.
 
+## Security and web come from parkview-platform
+
+The JWT resource server (decoder, role hierarchy, filter chain, problem+json 401/403), the internal API key filter (`X-Internal-Api-Key`,
+`ROLE_INTERNAL` / `ROLE_OPS`), `CurrentUser`, `AuthenticatedUser`, the core of `AccessPolicy`, the error handler (`ApiExceptionHandler`,
+problem+json, `code`) with the exception base classes (`ConflictException`, `BusinessRuleException`, `ResourceNotFoundException`),
+`CorrelationIdFilter` (`X-Request-Id`), request locales and the `errorMessages` bundle chain, `PagedResponses`, OpenAPI and tracing
+configuration and the Spring Boot defaults (graceful shutdown, virtual threads, actuator exposure, Hikari, compression ...) are **not** in this
+repository: they come from `parkview-service-starter` of [parkview-platform](https://github.com/yasin-koyuncu/parkview-platform)
+(`parkview-security-servlet`, `parkview-web`, `parkview-defaults.yml`). What stays here: the generated `Permission` catalogue, the `@PreAuthorize`
+rules, `RuleAccessPolicy` (the zone, plate and site-scope rules on top of the platform `AccessPolicy`), the read-model implementations
+`ReadModelOperatorSites` and `ReadModelPlateDirectory` of the platform ports `OperatorSites` and `PlateDirectory`, and the texts of its own codes.
+The platform packages live on GitHub Packages: building needs a `settings.xml` with the server `github` (a token with `read:packages`; see
+`docs/consuming.md` of parkview-platform).
+
 ## Structure
 
 Package-by-layer under `com.parkview.ruleengine`; a call goes `controller`/`messaging` -> `service` -> `repository` and the ports in `client`. Classes stay under about 200 lines, methods under about 40.
 
 | Layer | Package | What lives there |
 |---|---|---|
-| Edge | `controller`, `controller/internal`, `messaging` | Thin: parse and validate, authorize (`@PreAuthorize` + `AccessPolicy`), call one service, map to a DTO. No repositories, no business rules. `FineController` (reads), `FineManagementController` (void, mark-paid), `ViolationController`, `PermitController`, `InternalFineController`; listeners `VehicleEventListener` and `PaymentEventListener` |
+| Edge | `controller`, `controller/internal`, `messaging` | Thin: parse and validate, authorize (`@PreAuthorize` + `RuleAccessPolicy`), call one service, map to a DTO. No repositories, no business rules. `FineController` (reads), `FineManagementController` (void, mark-paid), `ViolationController`, `PermitController`, `InternalFineController`; listeners `VehicleEventListener` and `PaymentEventListener` |
 | Use cases | `service` | One class per use case area (below) |
 | Rules | `engine` | `ViolationEvaluator` (decision order), `RuleResolver`, `RuleSchedule`, `VehicleContext`; no I/O except the ports |
 | Domain | `domain`, `geometry` | Entities with their own state transitions (`Fine.markPaid`, `Fine.voidFine`, `Violation`) in `domain`; `domain/type` (enums), `domain/converter` (JPA converters), `domain/value` (read-only values such as `ParkingSpot`, `ZoneInfo`); `RuleEngineProperties.fineAmountFor(currency, type)` / `graceMinutesFor` hold the amount and grace rules. `geometry/PolygonGeometry` answers how much two polygons overlap (area, intersection, IoU, containment) with JTS, the standard Java geometry library |
-| Services by area | `service/fine` (fines, evidence, disputes: a dispute belongs to a fine and the two call each other), `service/violation` (violation lifecycle, detection, boundary and permit checks), `service/outbox` (outbox, relay, cleanup), `service/cache` | One package per area; `util` holds the small static helpers (`Plates`, `ZoneIds`, `ReasonTexts`); `client/jpa`, `client/http`, `client/holiday` hold the adapters behind the ports in `client/` |
+| Services by area | `service/fine` (fines, evidence, disputes: a dispute belongs to a fine and the two call each other), `service/violation` (violation lifecycle, detection, boundary and permit checks), `service/cache` | One package per area; `util` holds `ReasonTexts`; the value types (`Place`, `Money`, `Strings`, `Uuids`, `Enums`) come from `parkview-domain`; `client/jpa`, `client/http`, `client/holiday` hold the adapters behind the ports in `client/` |
 | Ports | `client` | `*Directory` interfaces and their adapters (`Jpa...` for tables of other services, `HttpVehicleDirectory`, `JollydayHolidayCalendar`) |
 | Mapping | `mapper` | Pure entity to DTO functions |
 
 Services:
 
 * `DetectionService`: one observation to violation state. `BoundaryService`: which spot. `SpotCacheService` / `RuleCacheService`: cached master data.
-* `ViolationService`: violation lifecycle (open, confirm, resolve). `ViolationJobs`: the two sweeps.
-* `FineIssuingService`: creates the fine of a due violation and freezes its evidence (inside the sweep transaction). `FineEvidenceService`: writes and reads the frozen evidence, builds the driver's explanation. `FineManagementService`: operator void and mark-paid. `FineSettlementService`: online payment. `FineQueryService`: reads, audit trail and the dispute state of fines. `FineEvents`: payload and routing key of the fine events.
+* The violation lifecycle is four classes in `service/violation`: `ViolationOpener` (open and confirm), `ViolationResolver` (every way a violation ends: moved, left, stale, spot gone, operator), `ViolationQueryService` (reads for the controllers) and `ViolationEvents` (payload and event type of `violation.created` / `violation.resolved`), plus `FineHistory` ("was this stay fined already", so the lifecycle does not touch `FineRepository`). `ViolationJobs`: the two sweeps. Where a spot, an event or a session is located the code passes a `Place(siteId, zoneId)` (no zone = the whole site, except in `FineHistory` and `PermitService.holdsAll`, where no zone means "outside the zones"); `RuleCacheService.resolve(place)` fills in the site of an event that names only its zone.
+* `FineIssuingService`: creates the fine of a due violation and freezes its evidence (inside the sweep transaction). `FineEvidenceService`: writes and reads the frozen evidence, builds the driver's explanation. `FineManagementService`: operator void and mark-paid. `FineSettlementService`: online payment. `FineQueryService`: reads, audit trail and the dispute state of fines. `FineEvents`: payload and event type of the fine events.
 * `DisputeService`: open, withdraw and decide a dispute (the void of a decision goes through `FineManagementService.voidFine`). `DisputeCloser`: the one place that ends a dispute (status, audit row, `fine.dispute.decided`). `DisputeQueryService`: reads and the operator list.
-* `OutboxService`: writes an event to the outbox (refuses to run without a transaction). `OutboxRelay` / `OutboxCleanup`: publish the rows, remove old ones.
-* `RetentionJob`, `RuleRetention`, `PostgresRetentionLock` (package `service.retention`): the data-retention job, its batch work and its advisory lock, see "Data retention".
-* `PermitService`: permits (the engine question `holdsAll` and operator CRUD). `Plates`, `ZoneIds`: normal forms of ids from requests.
+* The outbox (`OutboxService`, relay, clean-up, entity) is the `parkview-outbox` module of `parkview-platform`; this service only has `FineEvents` (payloads and event types of the fine events) and calls `OutboxService.enqueue` in `ViolationEvents`.
+* `RetentionJob`, `RuleRetention` (package `service.retention`) and `RetentionLockConfig` (package `config`): the data-retention job, its batch work and the key of its advisory lock; the lock, the batch loop and the run skeleton are `parkview-retention` of the platform, see "Data retention".
+* `PermitService`: permits (the engine question `holdsAll` and operator CRUD). The engine reaches permits and rules through its own ports `PermitDirectory` and `RuleSource` (implemented by `PermitService` and `RuleCacheService`), so `engine` does not depend on `service`.
 
 Every fine command locks the row (`select ... for update`), writes its `fine_actions` row and its outbox event in the same transaction; the relay publishes the event after commit (see "Transactional outbox").
 
@@ -147,7 +160,7 @@ Where to add things:
 
 * A new REST use case: the endpoint in the controller of its area (a new controller for a new area, URLs under `/api/v1/<area>`), the logic in a service of that area (a new `<Area>...Service` rather than growing one past about 200 lines), the response mapping in `mapper`.
 * A new fine command: a method in `FineManagementService` (lock, decide on the current state, mutate through a `Fine` method, audit row, event via `FineEvents`), a `FineActionType` value (and the value in the `fine_actions_action_check` constraint) and the endpoint in `FineManagementController`.
-* A new event: a record in `dto/event`, a routing key in `RabbitConfig`, a method in `FineEvents` (or `OutboxService.enqueue` directly) and its JSON schema in `contracts/events.json` of smart-parking-e2e. Never publish with `RabbitTemplate` directly: the outbox is the only way out.
+* A new event: a record in `dto/event`, its event type in `RuleEvents`, a method in `FineEvents` (or `OutboxService.enqueue` directly) and its JSON schema in `contracts/events.json` of parkview-e2e. Never publish to Kafka directly: the outbox is the only way out.
 * A new violation type: `ViolationType`, its grace and fine amount in `RuleEngineProperties`, its check in `ViolationEvaluator`.
 * Data of another service: a port and adapter in `client` named `<Thing>Directory`.
 
@@ -223,7 +236,7 @@ Used only when a decision needs it (spot type `ev`, or an applicable rule with a
 is unknown), at most once per observation. `GET {LOOKUP_SERVICE_URL}/internal/v1/vehicles/{plate}?country=<zones.country>`
 with `X-Internal-Api-Key` (`LOOKUP_INTERNAL_API_KEY`, the key of lookup-service); only `vehicleType` and `fuelType` are read (never owner data). Found vehicles are cached
 `parkview.lookup.cache-ttl-minutes`; "not found" and failed lookups for `negative-cache-ttl-seconds`.
-Explicit connect/read timeouts, no retries. `parkview.rule-engine.vehicle-lookup-enabled=false` switches it off.
+Explicit connect/read timeouts, no retries. The call goes through the platform `UpstreamCall`: a connection failure, a timeout or a 5xx is a failed lookup (counted, fails open), 404 is an unknown vehicle (not a failure), and so is a 400 with the code `country.unsupported` (lookup-service has no provider for the country of the plate, ADR 0025 D10: the registry only enriches, the plate is judged on what the camera saw); any other 400 is a failed lookup. `parkview.rule-engine.vehicle-lookup-enabled=false` switches it off.
 
 ### Metrics
 
@@ -236,7 +249,7 @@ Interactive docs: `/swagger-ui.html` and `/v3/api-docs` when `DOCS_ENABLED=true`
 `application/problem+json`. Lists are plain JSON arrays, bounded by `?page=0&size=100` (max 500), total in `X-Total-Count`.
 
 Authorization uses the permissions in `app_metadata.permissions` (string[], one authority per permission, named exactly like it;
-ADR 0002 and `contracts/permissions.json` in smart-parking-e2e) plus the operator's site scope looked up through `OperatorSites` (`AccessPolicy`); there is no `plates` and no `sites` claim, see "Plates of a driver".
+ADR 0002 and `contracts/permissions.json` in parkview-e2e) plus the operator's site scope looked up through `OperatorSites` (`RuleAccessPolicy`); there is no `plates` and no `sites` claim, see "Plates of a driver".
 A token WITHOUT the claim gets no permissions (a token with `role=admin` and no claim is not authorised; the role gives the role authority only, there is no switch and no default set per role);
 the permissions come from the access roles of the user (authentication-service), e.g. `violation:read`, `violation:resolve`, `fine:read`,
 `permit:read` and `permit:manage` for the staff bundle, `fine:manage` only where a role grants it. Read and write are
@@ -271,7 +284,7 @@ and do not imply reading, so a token that holds only the write permission is ref
 
 Fine JSON (read API and the response of the two commands; online payment goes through payment-service): `id, plate, siteId, zoneId, reason, amount, currency,
 issuedAt, paid, imagePath, paidAt, voided, voidedAt, disputed, disputeStatus`. `reason` is the stored lower-case value (`no_parking | overstay | wrong_permit | boundary_exceeded | wrong_vehicle_type`),
-`amount` a number (scale 2) next to its `currency` (ISO 4217, upper case), `issuedAt`, `paidAt` and `voidedAt` ISO-8601 instants; `zoneId`, `imagePath`, `paidAt` and `voidedAt` may be null. `disputed` is true while a dispute is open, `disputeStatus` is the status of the latest dispute (`open | upheld | voided | withdrawn`) or null. The owner's `userId`, the void reason and the actors are never returned here. The lists are served from
+`amount` a number (scaled to the fraction digits of its currency by `Money.scale`: 2 for SEK, EUR, NOK, DKK and USD) next to its `currency` (ISO 4217, upper case), `issuedAt`, `paidAt` and `voidedAt` ISO-8601 instants; `zoneId`, `imagePath`, `paidAt` and `voidedAt` may be null. `disputed` is true while a dispute is open, `disputeStatus` is the status of the latest dispute (`open | upheld | voided | withdrawn`) or null. The owner's `userId`, the void reason and the actors are never returned here. The lists are served from
 the indexes `fines_plate_issued_idx`, `fines_site_issued_idx` and `fines_zone_issued_idx`. These endpoints replace the frontend's direct read of the `fines` table, so the row level
 security policy that lets every signed-in user read all fines can be dropped.
 
@@ -296,7 +309,7 @@ dispute actions. Each command writes its row in the same transaction as the chan
 
 The access token carries identity and coarse authorisation only: `sub`, `app_metadata.role` and `permissions`.
 **There is no `plates` claim**: plates are personal data, would be stale until the token is renewed (a newly added plate invisible for up to
-the token lifetime) and have no size bound. Whenever a driver addresses a plate (`AccessPolicy.canAccessPlate`) the service asks
+the token lifetime) and have no size bound. Whenever a driver addresses a plate (`RuleAccessPolicy.canAccessPlate`) the service asks
 `PlateDirectory.platesOf(userId)`; `ReadModelPlateDirectory` reads `identity.v_user_plates` (`PlateOwnerView.findByUserId`) and caches the
 set per user for `parkview.access.plates-cache-ttl` (default 30 s, at most `plates-cache-max` users): a plate registered by the driver is
 accepted within that time, and no cache entry outlives it. Staff (operator, admin) do not need the directory.
@@ -315,7 +328,9 @@ security chain) are in the language of the `Accept-Language` header: Swedish for
 is not offered (`fr`, `*`, malformed). Never the language of the server (`spring.web.locale: en`, `locale-resolver: accept-header`). Logs, event payloads and
 HTTP statuses are not affected and stay English.
 
-* Bundles: `src/main/resources/messages/errors.properties` (English base, complete) and `errors_sv.properties`. UTF-8; `{0}` is the parameter
+* Bundles: `src/main/resources/messages/errors.properties` (English base, complete for the keys of this service) and `errors_sv.properties`. The keys every
+  service has (`title.forbidden`, `error.unauthorized`, `error.validation.*`, `error.internal`, the Bean Validation defaults ...) are in the platform bundle
+  `messages/parkview-errors*.properties` of parkview-web, chained as the parent: a key here overrides it. UTF-8; `{0}` is the parameter
   (the id of a `notFound.*`). A message without parameters is used as it is, one with parameters goes through `MessageFormat` (a literal apostrophe is
   written `''` there); the texts avoid apostrophes. `ErrorMessagesBundleTest` checks that every English key has a Swedish text with the same placeholders.
 * An exception carries a stable `code`: `ConflictException.coded("dispute.alreadyOpen", "<English text>", args...)`, likewise `BusinessRuleException.coded(...)`.
@@ -328,8 +343,8 @@ HTTP statuses are not affected and stay English.
   `dispute.alreadyDecided` (409); `fine.voidPaid`, `fine.payVoided`, `fine.payUnderReview` (409); `violation.fineAlreadyIssued` (409);
   `permit.plateEmpty`, `permit.validToNotAfterValidFrom` (422); `notFound.fine`, `notFound.dispute`, `notFound.dispute-of-fine`, `notFound.permit`,
   `notFound.violation` (404).
-* DTO validation: the literal `message` of `@Pattern` is `{validation.<rule>}` (`plateCharacters`, `disputeOutcome`, `paidMethod`, `disputeStatusFilter`) and
-  `@NotBlank`/`@Size` use the bundles too, so a field error is Swedish or English, never the language of the validator library. `ErrorMessagesConfig` wires
+* DTO validation: the plate of `CreatePermitRequest` is checked by the library `@PlateNumber` (raw text up to 16 characters, normalised form 2 to 8 letters or digits; `"---"` is invalid) with the service message `{validation.plateCharacters}`. The literal `message` of `@Pattern` is `{validation.<rule>}` (`plateCharacters`, `disputeOutcome`, `paidMethod`, `disputeStatusFilter`) and
+  `@NotBlank`/`@Size` use the bundles too, so a field error is Swedish or English, never the language of the validator library. `ErrorMessagesConfig` of parkview-web wires
   the bundles into the validator.
 * Adding a message: new code in the exception, one line in `errors.properties` and one in `errors_sv.properties` (same placeholders). Internal guards
   (`IllegalStateException`, `IllegalArgumentException`, which are 500 and never shown) stay literal on purpose.
@@ -363,21 +378,44 @@ decided_at, decision_note`. At most one dispute per fine is open (partial unique
 Violation JSON: `id, spotId, zoneId, plate, userId, violationType, detectedAt, graceUntil, lastSeenAt, resolvedAt,
 resolutionReason, fineIssuedAt, fineId, imagePath, notifiedAt, createdAt`. `violationType` is `BOUNDARY_EXCEEDED | WRONG_PERMIT | OVERSTAY | NO_PARKING | WRONG_VEHICLE_TYPE`.
 
+### The public fine page (ADR 0020)
+
+`POST /api/v1/public/fines/{fineId}/lookup` with `{"plate": "..."}` reads a fine **without a token**: the proof is the fine number (a random UUID) and the plate, which
+goes in the body and never in the URL. It is the one handler of this service without `@PreAuthorize`: the path is in `parkview.security.public-paths`, the gateway lists it
+as `PUBLIC` for this path and `POST` only, and `PublicFineService` checks the plate (normalised, compared in constant time).
+
+* The answer is `PublicFineResponse`: the plain-language explanation of ADR 0005 (`EvidenceMapper.toPublic` builds it from the driver's explanation, so the two cannot drift
+  apart) and the status `unpaid` / `paid` / `voided`. Never snapshots, detection ids, the keeper, user ids, other plates or the internal ids of sites, zones and cameras.
+  Headers: `Cache-Control: no-store`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`.
+* An unknown number and a wrong plate are the same `404` (`notFound.fine`). A plate with characters a plate cannot have is a `400`.
+* Wrong plates are counted per fine number in `fine_public_lookups`, for numbers that do not exist as well: after `max-failures` (5) within `window` (15 minutes) the number
+  answers `429` (`publicLookup.locked`, with `Retry-After`) even for the right plate. The gateway adds a per-address limit (the tier of the sign-in endpoints).
+* Every look-up is a row: fine number, time, outcome (`ok`, `not_found`, `locked`) and a keyed hash of the caller's address. The plate that was typed is never stored or logged.
+  `PublicLookupPruneJob` deletes rows older than `keep` (30 days) every night.
+
+| Variable | Default | Description |
+|---|---|---|
+| `PUBLIC_LOOKUP_MAX_FAILURES` | `5` | wrong plates per fine number within the window before it is locked |
+| `PUBLIC_LOOKUP_WINDOW` | `PT15M` | the window the wrong plates are counted in |
+| `PUBLIC_LOOKUP_KEEP` | `P30D` | how long the look-up rows are kept (at least the window) |
+| `PUBLIC_LOOKUP_HASH_SALT` | empty | key of the address hash; set it in production (empty hashes without a key) |
+| `PUBLIC_LOOKUP_PRUNE_CRON` | `0 35 3 * * *` | when old rows are deleted |
+
 ## Events
 
-| Direction | Exchange / routing key | Queue | Payload |
-|---|---|---|---|
-| consumed | `parkview.vehicle` / `vehicle.detected` | `vehicle.detected` | `cameraId, zoneId, plate?, vehiclePolygon[[x,y]], spotId?, spotNumber?, iou, confidence, timestamp(ms), vehicleClass?, viewId?` |
-| consumed | `parkview.payment` / `payment.completed.fine` | `payment.completed.rule-engine` | `paymentId, referenceId (fine id), referenceType, userId?, amount, currency, timestamp(ms)` (`amount` + `currency` are compared with the fine: another amount or currency is flagged for review) |
-| consumed | `parkview.session` / `session.ended` | `session.ended.rule-engine` | `plate, zoneId, endedAt, occurredAt` (read; the other fields of session-service are ignored) |
-| consumed | `parkview.mapping` / `map.updated` | `map.updated.rule-engine.instance-<uuid>` (one per instance) | `zoneId` (read; `versionNumber, spotCount, changeReason, timestamp(ms)` are ignored). Also published after zone-rule changes: harmless, the zone's spots are reloaded once |
-| published | `parkview.violation` / `violation.created` | | `violationId, plate, zoneId, zoneAddress?, cameraId?, userId?, spotId, spotNumber?, violationType, graceMinutes, timestamp(ms), sessionId?` |
-| published | `parkview.violation` / `violation.resolved` | | `violationId, plate, zoneId, reason (CORRECTED\|LEFT\|MANUAL), occurredAt` |
-| published | `parkview.violation` / `fine.issued` | | `fineId, violationId, plate, userId?, zoneId, zoneAddress?, siteId, siteAddress?, amount, currency, timestamp(ms), violationType, sessionId?` |
-| published | `parkview.violation` / `fine.paid` | | `fineId, plate, zoneId, siteId, amount, currency, method (online\|cash\|transfer\|other), occurredAt` |
-| published | `parkview.violation` / `fine.voided` | | `fineId, plate, zoneId, occurredAt` |
-| published | `parkview.violation` / `fine.disputed` | | `disputeId, fineId, plate, zoneId, channel (driver\|operator), occurredAt` |
-| published | `parkview.violation` / `fine.dispute.decided` | | `disputeId, fineId, plate, zoneId, userId?, outcome (upheld\|voided\|withdrawn), occurredAt`; `userId` is the owner of the plate when known |
+| Direction | Topic / event type | Payload |
+|---|---|---|
+| consumed | `parkview.vehicle` / `vehicle.detected` | `cameraId, zoneId, plate?, vehiclePolygon[[x,y]], spotId?, spotNumber?, iou, confidence, timestamp(ms), vehicleClass?, viewId?` |
+| consumed | `parkview.payment` / `payment.completed.fine` | `paymentId, referenceId (fine id), referenceType, userId?, amount, currency, timestamp(ms)` (`amount` + `currency` are compared with the fine: another amount or currency is flagged for review) |
+| consumed | `parkview.session` / `session.ended` | `plate, zoneId, endedAt, occurredAt` (read; the other fields of session-service are ignored) |
+| consumed | `parkview.mapping` / `map.updated` | `zoneId` (read; `versionNumber, spotCount, changeReason, timestamp(ms)` are ignored). Also published after zone-rule changes: harmless, the zone's spots are reloaded once |
+| published | `parkview.violation` / `violation.created` | `violationId, plate, zoneId, zoneAddress?, cameraId?, userId?, spotId, spotNumber?, violationType, graceMinutes, timestamp(ms), sessionId?` |
+| published | `parkview.violation` / `violation.resolved` | `violationId, plate, zoneId, reason (CORRECTED\|LEFT\|MANUAL), occurredAt` |
+| published | `parkview.violation` / `fine.issued` | `fineId, violationId, plate, userId?, zoneId, zoneAddress?, siteId, siteAddress?, amount, currency, timestamp(ms), violationType, sessionId?` |
+| published | `parkview.violation` / `fine.paid` | `fineId, plate, zoneId, siteId, amount, currency, method (online\|cash\|transfer\|other), occurredAt` |
+| published | `parkview.violation` / `fine.voided` | `fineId, plate, zoneId, occurredAt` |
+| published | `parkview.violation` / `fine.disputed` | `disputeId, fineId, plate, zoneId, channel (driver\|operator), occurredAt` |
+| published | `parkview.violation` / `fine.dispute.decided` | `disputeId, fineId, plate, zoneId, userId?, outcome (upheld\|voided\|withdrawn), occurredAt`; `userId` is the owner of the plate when known |
 
 `vehicle.detected` is an **observation** published by ingestion for every occupied spot (throttled to about one per
 spot and plate every 30 s), not only for spots the detector flagged; the plate may be null (such observations are
@@ -389,14 +427,11 @@ type of the violation the fine was issued for. `sessionId` (uuid string, null wh
 the violation was opened (`sessions.v_sessions`: same plate, site and zone, neither ended nor voided); it is stored on the violation (`spot_violations.session_id`), copied to the fine (`fines.session_id`) and carried by both events,
 so session-service links the entry in the timeline of that session by this id alone.
 
-Payloads are validated; invalid ones go to `parkview.dlq` without retry, transient failures are retried 6 times
+Payloads are validated; invalid ones go to the dead-letter topic `<topic>.rule-service.dlt` without retry, transient failures are retried in place 6 times
 (exponential: 2 s, 6 s, 18 s, 54 s, 60 s, about 2.5 minutes in all) before dead-lettering. The window is that long on purpose: a
 database restart or failover must not dead-letter `payment.completed.fine`, because then the money is taken and the fine stays
-unpaid. It is the Spring Boot listener retry (`spring.rabbitmq.listener.simple.retry.*`, same property names as before),
-set by `RABBIT_RETRY_MAX_ATTEMPTS` (6), `RABBIT_RETRY_INITIAL_INTERVAL` (2s), `RABBIT_RETRY_MULTIPLIER` (3.0) and
-`RABBIT_RETRY_MAX_INTERVAL` (60s). It applies to every listener of the service, and a retrying message blocks its listener thread, so
-a message that keeps failing for a transient-looking reason holds up the queue behind it for that long. Messages that can never succeed (unparseable, failing validation, or rejected on purpose:
-`MessageConversionException`, `MethodArgumentNotValidException`, `AmqpRejectAndDontRequeueException`, also when wrapped by the listener, see `ListenerRetryConfig`) are not retried at all and go to `parkview.dlq` at once. Handlers are idempotent. Events are written to the outbox in the transaction of the state change and published after it committed (see "Transactional outbox").
+unpaid. The retry and the dead letters are those of `parkview-messaging` (`parkview.messaging.*`), not code of this service. A retrying record blocks its partition, so
+a record that keeps failing for a transient-looking reason holds up the records behind it for that long. Records that can never succeed (unparseable or failing validation: `InvalidEventException`) are not retried at all and go to the dead-letter topic at once. Handlers are idempotent. Events are written to the outbox in the transaction of the state change and published after it committed (see "Transactional outbox").
 `fine.issued` replaces the former key `violation.expired` (same payload).
 
 `fine.paid` is published once, on the actual transition from unpaid to paid: by the first `payment.completed.fine` of a fine (`method` `online`) or by an operator's
@@ -404,23 +439,26 @@ mark-paid (`cash | transfer | other`). A repeated payment event, a repeated comm
 once when an operator voids a fine (also when a dispute decision voids it). `fine.disputed` is published once when a dispute is opened, `fine.dispute.decided` once when it ends (also for a withdrawal
 and when the system upholds it because the fine was paid). None carries free text or the actor (that is in the audit trail); `amount` + `currency` are the fine's, not those of the payment.
 
+### Consuming from Kafka
+
+`RuleKafkaListeners` (ADR 0021 of parkview-e2e) reads `parkview.vehicle`, `parkview.session` and `parkview.payment` in the consumer group `rule-service` (one listener over the three topics; the `event-type` header picks the handler) and `parkview.mapping` in a **consumer group of its own per instance** that starts at the end of the topic, because every instance must evict its own caches on `map.updated` and the cache of a new instance is empty. The listeners are always active. A failing record is retried in place with back-off (6 attempts, 2 s x3 up to 60 s, so a database restart does not dead-letter `payment.completed.fine`); an invalid one goes at once to `<topic>.rule-service.dlt`; offsets are committed after each handled record. `SPRING_KAFKA_BOOTSTRAP_SERVERS` must be set. The handlers (`VehicleEventHandler`, `SessionEventHandler`, `PaymentEventHandler`, `MapEventHandler`) hold the logic and know nothing of Kafka.
+
 ## Transactional outbox
 
+**Transport (ADR 0021 of parkview-e2e).** The relay of `parkview-outbox` publishes every row to Kafka: the topic is the `topic` column (`parkview.violation`), the key is the aggregate id, the headers are `event-type` (the `event_type` column), `message-id` (the row id), `x-source` and `x-request-id`. `SPRING_KAFKA_BOOTSTRAP_SERVERS` must be set.
+
 Every event this service publishes (`violation.created`, `violation.resolved`, `fine.issued`, `fine.paid`, `fine.voided`, `fine.disputed`, `fine.dispute.decided`) is a row in `outbox_events`, written by
-`OutboxService` in the same transaction as the state change (it refuses to run without one: a rollback leaves no event, a commit never loses one). The table, its columns and the relay are the same in every
+`OutboxService` of `parkview-outbox` in the same transaction as the state change (it refuses to run without one: a rollback leaves no event, a commit never loses one). The table, its columns and the relay are the same in every
 service that publishes events (platform standards, "Transactional outbox"); the table lives in this service's schema, so no other relay sees it. `OutboxRelay` (scheduled every `relay-interval`) claims due rows with `FOR UPDATE SKIP LOCKED`, sends them
-with publisher confirms and marks them published after the ack; consumers get what they got before: persistent JSON message, the row id as `messageId` (idempotency key), headers `x-event-type`, `x-source`
-(`rule-service`) and, when a request caused the event, `x-request-id` (the former `__TypeId__` header is gone, consumers infer the type from their listener).
+to Kafka with `acks=all` (idempotent producer) and marks them published after the acknowledgement; consumers get a JSON record, the row id as the `message-id` header (idempotency key), the header `event-type`, `x-source`
+(`rule-service`) and, when a request caused the event, `x-request-id`.
 
 * Ordering: the claim query only offers the oldest unpublished row of each aggregate (a fine or a violation id), so the events of one fine leave in the order they were written and a failing row holds back only its own
-  fine. There is no order between different fines. The payload is stored as text (not jsonb), so the JSON the consumers get is byte-identical to the former direct publish.
-* Retries: nack, missing confirm or an unreachable broker leave the row in the outbox with exponential back-off (1 s, 2 s, 4 s ... `max-backoff`); rows are never given up, so a broker outage delays events and loses none.
-  Delivery is at least once: consumers de-duplicate on `messageId`.
-* A message the broker confirms but cannot route (no queue bound, e.g. the consumer has not declared its queue yet after a start) is treated as a failed attempt (normal back-off, stays due) while its row is younger than
-  `unroutable-retry-window` (default 5 minutes), so the start-up order does not lose events. Once the row is older it is logged with routing key and row id, counted as parked and marked published, so an event nobody
-  consumes does not retry forever. Counter `rule_outbox_unroutable_total` with tag `outcome=retrying|parked`.
-* Clean-up: published rows older than `retention` are deleted hourly. Metrics: `rule_outbox_published_total`, `rule_outbox_failed_total`, `rule_outbox_unroutable_total`, `rule_outbox_pending`,
-  `rule_outbox_oldest_pending_seconds` (alert when it keeps growing: the broker is down or a row keeps failing; the row's `last_error` says why).
+  fine. There is no order between different fines. The payload is stored as text (not jsonb), so the JSON the consumers get is exactly the payload that was written.
+* Retries: a refused record, a missing acknowledgement or an unreachable cluster leave the row in the outbox with exponential back-off (1 s, 2 s, 4 s ... `max-backoff`); rows are never given up, so an outage of Kafka delays events and loses none.
+  Delivery is at least once: consumers de-duplicate on the `message-id` header.
+* Clean-up: published rows older than `retention` are deleted hourly. Metrics: `rule_outbox_published_total`, `rule_outbox_failed_total`, `rule_outbox_pending`,
+  `rule_outbox_oldest_pending_seconds` (alert when it keeps growing: Kafka is down or a row keeps failing; the row's `last_error` says why).
 
 ## Data
 
@@ -442,7 +480,7 @@ Read only: the catalogue views of other services (see "Data read from other serv
 * One fine per violation, enforced by the database: `fine_evidence.violation_id` is unique, `spot_violations.fine_id` has the foreign key `spot_violations_fine_fk -> fines` and the partial unique
   index `spot_violations_fine_uq (fine_id) where fine_id is not null`, and the check `spot_violations_fine_paired_check` says that `fine_id` and `fine_issued_at` are set together
   (`Violation.markFined` sets both). The claim with `FOR UPDATE SKIP LOCKED` already makes a second fine unlikely; should one be attempted anyway (`ViolationJobs`), its transaction
-  fails on the constraint, rolls back as a whole (no second fine, evidence or event) and is logged as "fined already" instead of as an error.
+  fails on the constraint, rolls back as a whole (no second fine, evidence or event) and, when the violation then carries a fine, is logged as "fined already" instead of as an error; a constraint failure of any other kind (for example `fines_amount_check`) is logged as an ERROR and retried by the next sweep.
 * `fine_actions(id, fine_id -> fines on delete restrict, at, actor_id null, action void|mark_paid|paid_online|dispute_opened|dispute_upheld|dispute_voided|dispute_withdrawn|payment_needs_review, reason null, details jsonb)` with the index
   `fine_actions_fine_at_idx (fine_id, at desc)`.
 * `fine_evidence(fine_id pk -> fines, plate, site_id, site_address, zone_id, zone_address, spot_id, spot_number, violation_type, violation_id unique, rule_summary, grace_minutes, violation_detected_at, grace_expired_at, issued_at,
@@ -452,7 +490,7 @@ Read only: the catalogue views of other services (see "Data read from other serv
 * `fine_disputes(id, fine_id -> fines on delete restrict, plate, site_id, zone_id, opened_by_user_id null, channel driver|operator, message, status open|upheld|voided|withdrawn, opened_at, decided_by_user_id null,
   decided_at null, decision_note null)` with the partial unique index `fine_disputes_one_open_uq (fine_id) where status = 'open'`, `fine_disputes_fine_opened_idx`,
   `fine_disputes_site_opened_idx` and `fine_disputes_zone_opened_idx`.
-* `outbox_events(id, seq identity unique, aggregate_type, aggregate_id, exchange, routing_key, payload text, request_id, created_at, published_at, attempts, next_attempt_at, last_error)` with exactly the standard
+* `outbox_events(id, seq identity unique, aggregate_type, aggregate_id, topic, event_type, payload text, request_id, created_at, published_at, attempts, next_attempt_at, last_error)` with exactly the standard
   indexes: `outbox_events_due_idx (seq)` and `outbox_events_pending_aggregate_idx (aggregate_id, seq)` on the unpublished rows, `outbox_events_published_idx (published_at)` on the published ones.
 * One open violation per plate, spot and type: partial unique index `spot_violations_open_uq`. Other `spot_violations` indexes: `spot_violations_active_idx`, `_stale_idx`, `_site_active_idx`, `_zone_active_idx`
   (the sweeps and the read API look at active rows only), `spot_violations_plate_detected_idx`, and `spot_violations_resolved_idx (resolved_at)` for the retention job.
@@ -460,7 +498,7 @@ Read only: the catalogue views of other services (see "Data read from other serv
   Permit types are compared case-insensitively against `mapping.v_parking_spots.permit_type`.
 
 **Published views** (changeset `3-published-views`, `runOnChange:true`: dropped and created again whenever it changes, separate from the tables). They carry only the columns that the readers use, no
-free text and no personal data. The only reader is ingestion-service through PostgREST (role `service_role`, `Accept-Profile: rules`); the grants (`usage` on the schema, `select` on the two
+free text and no personal data. The only reader is ingestion-service (role `svc_ingestion`); the grants (`usage` on the schema, `select` on the two
 views) are made when that role exists and go to no other role:
 
 | View | Columns | Used for |
@@ -520,6 +558,7 @@ the mapped ones. Liquibase never creates or alters these views and this service 
 | `sessions.v_sessions` | session-service | `id`, `plate`, `site_id`, `zone_id`, `started_at`, `ended_at`, `voided_at` (a voided session is not active, so it never causes an `OVERSTAY`) | `SessionView` |
 | `identity.v_user_plates` | authentication-service | `id`, `user_id`, `plate` | `PlateOwnerView` |
 | `identity.v_user_sites` | authentication-service | `user_id`, `site_id` | `UserSiteView` |
+| `identity.v_user_permissions` | authentication-service | `user_id`, `permission` | `UserPermissionView` (`ReadModelPermissionDirectory`, only with `parkview.permissions.source=directory`, ADR 0022 D3; cache `parkview.permissions.cache-ttl` 30 s) |
 | `ingestion.v_detections` | ingestion-service | `id`, `plate`, `corrected_plate`, `site_id`, `zone_id`, `image_path`, `confidence`, `review_status`, `at` (the snapshots that go into the evidence of a fine; rejected detections are left out) | `DetectionView` |
 
 **Camera views.** A spot is either a legacy spot (`view_id` null, polygon in `coordinates`) or drawn on a camera view
@@ -540,11 +579,10 @@ published views, and sets the `search_path` of the test role to `rules, public` 
 | `DB_USER` | `svc_rule` | no | database role of this service (owns schema `rules`, `search_path = rules, public`, `select` on the catalogue views of the other services) |
 | `DB_PASS` | none | yes | database password |
 | `DB_SCHEMA` | `rules` | no | the service's schema: Liquibase default and tracking schema (`spring.liquibase.default-schema` / `liquibase-schema`) and `hibernate.default_schema` |
-| `DB_POOL_SIZE` | `10` | no | Hikari pool size |
-| `RABBIT_HOST` / `RABBIT_PORT` | `localhost` / `5672` | no | broker |
-| `RABBIT_USER` / `RABBIT_PASS` | `guest` / `guest` | no | broker credentials (set real ones outside local use) |
-| `SUPABASE_URL` | none | yes | JWT issuer is `${SUPABASE_URL}/auth/v1`, keys from its `.well-known/jwks.json` |
-| `SUPABASE_AUDIENCE` | `authenticated` | no | required `aud` claim |
+| `SPRING_KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` (Spring Boot's default) | yes outside local use | Kafka brokers: the listeners read from them and the outbox publishes to them (security by `spring.kafka.*`, see the README of `parkview-platform`) |
+| `PARKVIEW_SECURITY_ISSUER` | - | yes | Expected JWT `iss`, set explicitly (never derived from another address); a missing value stops the start |
+| `PARKVIEW_SECURITY_JWKS_URI` | `<issuer>/.well-known/jwks.json` | no | Where the signing keys are fetched (Keycloak: `<issuer>/protocol/openid-connect/certs`) |
+| `PARKVIEW_SECURITY_AUDIENCE` | `parkview-api` | no | Required JWT `aud` |
 | `INTERNAL_API_KEY` | empty | no | the OWN key of this service: `/internal/**` (except retention) accepts it as `X-Internal-Api-Key` (`ROLE_INTERNAL`); callers hold it as `RULE_INTERNAL_API_KEY`. Not sent anywhere |
 | `INTERNAL_API_KEY_PREVIOUS` | empty | no | the key before a rotation, accepted as well while it is set (see "Rotating a key") |
 | `OPS_API_KEY` | empty | no | key of the operations endpoints: every non-health `/actuator/**` (prometheus) and `/internal/v1/retention/**` (`ROLE_OPS`). With none of the three keys set the internal API and actuator are disabled |
@@ -552,19 +590,21 @@ published views, and sets the `search_path` of the test role to `rules, public` 
 | `SITES_CACHE_TTL` / `SITES_CACHE_MAX` | `30s` / `10000` | no | `parkview.access.sites-cache-ttl` / `sites-cache-max`: how long the sites of an operator are cached (a site added or removed applies within it) and how many users |
 | `PLATES_CACHE_TTL` / `PLATES_CACHE_MAX` | `30s` / `10000` | no | `parkview.access.plates-cache-ttl` / `plates-cache-max`: how long the registered plates of a driver are cached (a new plate is visible within it) and how many users |
 | `LOOKUP_SERVICE_URL` | `http://localhost:8089` | no | lookup-service base URL for vehicle registry data |
-| `DOCS_ENABLED` | `false` | no | Swagger UI and OpenAPI spec |
 
-Transactional outbox, Spring property `parkview.outbox.*` (set with `SPRING_APPLICATION_JSON` or the matching `PARKVIEW_OUTBOX_*` variables):
+Everything the platform starter defaults (`DB_POOL_SIZE`, `DOCS_ENABLED`, `TRACING_*`, graceful shutdown, actuator exposure, compression, `server.error.*`,
+locale, the `parkview.security.*` mapping of the variables above ...) is documented in the README of `parkview-service-starter` and can be overridden here or
+in the environment.
+
+Transactional outbox, Spring property `parkview.outbox.*`: the outbox comes from `parkview-platform` (`parkview-outbox`), see its README for all keys, defaults and metrics (`rule.outbox.*`: the prefix and `x-source` = `rule-service` default from `spring.application.name`). This service sets none of them in `application.yml`; they can be overridden with `SPRING_APPLICATION_JSON` or the matching `PARKVIEW_OUTBOX_*` variables:
 
 | Property | Default | Description |
 |---|---|---|
 | `relay-enabled` | `true` | switch the scheduled relay and the clean-up off (tests, maintenance); events then accumulate in `outbox_events` |
 | `relay-interval` | `250ms` | delay between two relay runs; also the delay between two events of one fine |
 | `batch-size` | `50` | rows claimed per run (at most one per fine or violation) |
-| `confirm-timeout` | `5s` | how long to wait for the broker's publisher confirm |
+| `confirm-timeout` | `5s` | how long to wait for Kafka's acknowledgements of one batch |
 | `max-backoff` | `60s` | upper bound of the exponential retry delay of a failing row |
 | `retention` | `14d` | how long published rows are kept |
-| `unroutable-retry-window` (`OUTBOX_UNROUTABLE_RETRY_WINDOW`) | `PT5M` | how long a message the broker cannot route (no queue bound) is retried; after that it is logged, counted (`outcome=parked`) and marked published |
 
 Business settings, Spring property `parkview.rule-engine.*` (set with `SPRING_APPLICATION_JSON` or the matching `PARKVIEW_RULE_ENGINE_*` variables):
 
@@ -640,9 +680,9 @@ tracing on Boot adds `[traceId-spanId]` to every log line.
 
 ```bash
 export JAVA_HOME=<jdk 21>
-SPRING_PROFILES_ACTIVE=local SUPABASE_URL=https://<ref>.supabase.co mvn spring-boot:run   # needs Postgres and RabbitMQ
+SPRING_PROFILES_ACTIVE=local PARKVIEW_SECURITY_ISSUER=https://<issuer> mvn spring-boot:run   # needs Postgres and Kafka
 mvn -B -ntp verify        # unit, web-layer and Testcontainers tests (needs a Docker daemon)
-docker build -t rule-service . && docker run --rm -p 8081:8081 -e DB_URL=... -e DB_PASS=... -e SUPABASE_URL=... rule-service
+docker build --secret id=maven_settings,src=$HOME/.m2/settings.xml -t rule-service . && docker run --rm -p 8081:8081 -e DB_URL=... -e DB_PASS=... -e PARKVIEW_SECURITY_ISSUER=... rule-service
 ```
 
 The `local` profile only sets a database password and the internal, ops and lookup keys (`local-internal-key`) for development; the database needs the role `svc_rule` and the schema `rules` (created by the infrastructure, e.g. the e2e stack), and the schemas of the other services with their published views.
@@ -650,15 +690,14 @@ Tests: geometry table tests (clockwise and counter-clockwise polygons, crossing 
 incl. midnight crossing, holidays and Europe/Stockholm DST dates; priority and first match wins; every violation type and
 fail-open case; vehicle-code mapping; grace values; overstay with a fixed clock), the Jollyday calendar for the Swedish
 2026 holidays, the lookup client (MockRestServiceServer), violation lifecycle (type change, grace per type), fine issuing,
-MockMvc security tests (401/403/404/409/400, problem+json), internal and ops key matrix (own, previous, ops), `ReadModelPlateDirectoryTest` (normalised plates, cache TTL), `ReadModelOperatorSitesTest`, `CurrentUserTest` (sites looked up for operators only), listener payloads, Testcontainers tests (unique index,
+MockMvc security tests (401/403/404/409/400, problem+json), internal and ops key matrix (own, previous, ops), `ReadModelPlateDirectoryTest` (normalised plates, cache TTL), `ReadModelOperatorSitesTest`, listener payloads, Testcontainers tests (unique index,
 `SKIP LOCKED` claim, permit queries, read models against catalogue views with extra columns, `time`/array columns)
-and a full flow test against real Postgres and RabbitMQ (incl. void, manual and online payment events, and a void racing a payment).
+and a full flow test against real Postgres without a broker (`RuleServiceFlowTest`: the Kafka listeners are called with the records the broker would deliver, the outbox relay delivers to a recording sink; incl. void, manual and online payment events, and a void racing a payment).
 Evidence and disputes: `FineEvidenceServiceTest` (what is frozen, snapshots, fallbacks), `RuleSummariesTest` (the rule text per violation type), `FineEvidenceRepositoryTest` (round trip, the trigger
 rejects UPDATE and DELETE, the entity cannot change a row, no update/delete API), `FineIssuingTransactionTest` (fine, evidence and outbox row commit together, a rollback leaves none), `DisputeServiceTest`
 (rules, audit rows, events, void through the existing logic, payment hold, system upheld after a race, nothing logged), `DisputeRepositoryTest` (unique open index, constraints, latest status, list queries),
 `DisputeControllerTest` and `FineEvidenceControllerTest` (anonymous 401, other plate / other zone 404, missing permission 403, admin, validation 400, state errors 409, shapes, no snapshots in the explanation).
-Outbox: `OutboxRelayTest` (confirms, back-off, unroutable, order), `OutboxServiceTest` (bytes identical to the former direct publish), `OutboxEventRepositoryTest` (claim order, per-aggregate ordering, SKIP LOCKED
-with two sessions, clean-up), `OutboxRelayBrokerTest` and `RuleServiceFlowTest` (real RabbitMQ).
+Outbox: relay, claim query, clean-up and the broker behaviour are tested in `parkview-outbox` (`parkview-platform`); here `FineEventPayloadTest` (the exact payload JSON) and `RuleServiceFlowTest` (the events that reach the sink of the relay).
 The `fine:read` / `fine:manage` / `permit:read` / `permit:manage` / `violation:read` / zone matrices (admin, operator with and without the permission, other zone, driver, anonymous), body validation, the 409 cases,
 idempotency, voided fines hidden from lists and drivers, audit rows and event payloads are covered in `FineControllerTest`, `FineManagementControllerTest`, `FineManagementServiceTest`, `FineSettlementServiceTest` and `FineIssuingServiceTest`.
 
@@ -666,9 +705,9 @@ idempotency, voided fines hidden from lists and drivers, audit rows and event pa
 
 * Health: `/actuator/health/liveness` and `/readiness` (public); metrics: `/actuator/prometheus` (ops key, `OPS_API_KEY`). Logs carry `requestId`; plates are masked.
 * Several instances may run: inserts are protected by the unique index, fines by `SKIP LOCKED`.
-* Messages in `parkview.dlq` are invalid payloads or exhausted retries; inspect `x-death` headers.
-* Fines are never issued while the database is unreachable; the sweep retries every `expire-sweep-ms`. A broker outage no longer blocks anything: events wait in `outbox_events`
-  (watch `rule_outbox_pending` and `rule_outbox_oldest_pending_seconds`) and go out in order when the broker is back. A violation that failed repeatedly is logged at ERROR with its id.
+* Records in a `<topic>.rule-service.dlt` topic are invalid payloads or exhausted retries; the cause is in the record headers.
+* Fines are never issued while the database is unreachable; the sweep retries every `expire-sweep-ms`. A Kafka outage does not block anything: events wait in `outbox_events`
+  (watch `rule_outbox_pending` and `rule_outbox_oldest_pending_seconds`) and go out in order when Kafka is back. A violation that failed repeatedly is logged at ERROR with its id.
 * Disputes pile up when nobody reads `GET /api/v1/disputes`: the `fine.disputed` event reaches notification-service and the operator stream. A fine under dispute that nobody decides stays unpayable;
   an operator can always decide it or void the fine. A payment that raced with a dispute is logged at WARN ("paid while a dispute was open").
 * Snapshots in the evidence are storage keys: deleting a snapshot in storage does not change the evidence row, the key then simply resolves to nothing.

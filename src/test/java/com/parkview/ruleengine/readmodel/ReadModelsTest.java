@@ -6,8 +6,8 @@ import org.hibernate.annotations.Immutable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.core.env.Environment;
 import org.springframework.data.repository.CrudRepository;
@@ -28,7 +28,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The read models against a Postgres whose Supabase-style tables have more columns than are mapped
+ * The read models against a Postgres whose tables of other services have more columns than are mapped
  * (schema validation is on, see application.yml), and proof that they cannot be used to write.
  */
 @Testcontainers
@@ -41,9 +41,10 @@ class ReadModelsTest {
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16")
             .withInitScript("test-schema.sql");
 
-    private static final List<Class<?>> VIEWS = List.of(ZoneView.class, PlateOwnerView.class, UserSiteView.class, ParkingSpotView.class, ZoneRuleView.class, SessionView.class);
+    private static final List<Class<?>> VIEWS = List.of(ZoneView.class, PlateOwnerView.class, UserSiteView.class, UserPermissionView.class, ParkingSpotView.class, ZoneRuleView.class,
+            SessionView.class);
     private static final List<Class<?>> REPOSITORIES =
-            List.of(ZoneViewRepository.class, PlateOwnerViewRepository.class, UserSiteViewRepository.class, ParkingSpotViewRepository.class,
+            List.of(ZoneViewRepository.class, PlateOwnerViewRepository.class, UserSiteViewRepository.class, UserPermissionViewRepository.class, ParkingSpotViewRepository.class,
                     ZoneRuleViewRepository.class, SessionViewRepository.class);
 
     @Autowired
@@ -58,6 +59,8 @@ class ReadModelsTest {
     PlateOwnerViewRepository plates;
     @Autowired
     UserSiteViewRepository userSites;
+    @Autowired
+    UserPermissionViewRepository userPermissions;
     @Autowired
     ParkingSpotViewRepository spots;
     @Autowired
@@ -118,6 +121,17 @@ class ReadModelsTest {
         assertThat(columnCount("user_sites")).isGreaterThan(2);
         assertThat(userSites.findByUserId(user)).extracting(UserSiteView::getSiteId).containsExactlyInAnyOrder("s1", "s2");
         assertThat(userSites.findByUserId(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    void userPermissionsViewListsThePermissionsOfAUserThroughItsRoles() {
+        UUID user = UUID.randomUUID();
+        jdbc.update("insert into identity.access_role_permissions (role_code, permission) values ('viewer', 'session:read'), ('viewer', 'zone:read'), ('manager', 'zone:read'), ('manager', 'zone:write')");
+        jdbc.update("insert into identity.user_access_roles (user_id, role_code) values (?, 'viewer'), (?, 'manager')", user, user);
+
+        assertThat(userPermissions.findByUserId(user)).extracting(UserPermissionView::getPermission)
+                .as("a permission that two roles give is one row").containsExactlyInAnyOrder("session:read", "zone:read", "zone:write");
+        assertThat(userPermissions.findByUserId(UUID.randomUUID())).isEmpty();
     }
 
     @Test
@@ -248,7 +262,6 @@ class ReadModelsTest {
         List<ParkingSpotView> found = spots.findPolygonSpotsOutsideViews("z1");
 
         assertThat(found).extracting(ParkingSpotView::getId).containsExactly(legacy);
-        assertThat(spots.findPolygonSpotsOutsideViews("z1")).hasSize(2);
     }
 
     @Test
@@ -262,10 +275,12 @@ class ReadModelsTest {
     }
 
     @Test
-    void thePlacementViewIsAnImmutableSubselectSoSchemaValidationDoesNotNeedItsColumns() {
+    void thePlacementViewIsAnImmutableMappingOfThePublishedSpotView() {
         assertThat(SpotPlacementView.class.isAnnotationPresent(Immutable.class)).isTrue();
-        assertThat(SpotPlacementView.class.isAnnotationPresent(org.hibernate.annotations.Subselect.class)).isTrue();
-        assertThat(SpotPlacementView.class.isAnnotationPresent(Table.class)).isFalse();
+        assertThat(SpotPlacementView.class.isAnnotationPresent(org.hibernate.annotations.Subselect.class)).isFalse();
+        Table table = SpotPlacementView.class.getAnnotation(Table.class);
+        assertThat(table.schema()).isEqualTo("mapping");
+        assertThat(table.name()).isEqualTo("v_parking_spots");
         assertThat(Arrays.stream(SpotPlacementView.class.getMethods()).map(Method::getName)).noneMatch(name -> name.startsWith("set"));
         assertThat(Modifier.isProtected(SpotPlacementView.class.getDeclaredConstructors()[0].getModifiers())).isTrue();
     }

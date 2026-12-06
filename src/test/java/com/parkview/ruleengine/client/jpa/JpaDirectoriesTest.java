@@ -1,6 +1,7 @@
 package com.parkview.ruleengine.client.jpa;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.parkview.platform.domain.Place;
+import tools.jackson.databind.ObjectMapper;
 import com.parkview.ruleengine.domain.value.ParkingSpot;
 import com.parkview.ruleengine.geometry.PolygonGeometry;
 import com.parkview.ruleengine.domain.value.ZoneInfo;
@@ -14,8 +15,8 @@ import com.parkview.ruleengine.readmodel.ZoneViewRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -70,7 +71,7 @@ class JpaDirectoriesTest {
         jdbc.update("delete from mapping.parking_spots");
         jdbc.update("delete from identity.user_plates");
         jdbc.update("delete from mapping.zones");
-        spots = new JpaSpotDirectory(spotViews, new ObjectMapper());
+        spots = new JpaSpotDirectory(spotViews, tools.jackson.databind.json.JsonMapper.builder().build());
         owners = new JpaPlateOwnerDirectory(plateViews);
         zones = new JpaZoneDirectory(zoneViews);
         rules = new JpaZoneRuleDirectory(ruleViews);
@@ -247,10 +248,10 @@ class JpaDirectoriesTest {
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at) values ('ABC123', 'z1', '2026-10-12T09:00:00Z')");
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at, ended_at) values ('DEF456', 'z1', '2026-10-12T09:00:00Z', '2026-10-12T10:00:00Z')");
 
-        assertThat(sessions.startOfActiveSession("ABC123", "z1", "z1")).contains(Instant.parse("2026-10-12T09:00:00Z"));
-        assertThat(sessions.startOfActiveSession("ABC123", "z2", "z2")).isEmpty();
-        assertThat(sessions.startOfActiveSession("DEF456", "z1", "z1")).isEmpty();
-        assertThat(sessions.startOfActiveSession("NOPE11", "z1", "z1")).isEmpty();
+        assertThat(sessions.startOfActiveSession("ABC123", Place.of("z1", "z1"))).contains(Instant.parse("2026-10-12T09:00:00Z"));
+        assertThat(sessions.startOfActiveSession("ABC123", Place.of("z2", "z2"))).isEmpty();
+        assertThat(sessions.startOfActiveSession("DEF456", Place.of("z1", "z1"))).isEmpty();
+        assertThat(sessions.startOfActiveSession("NOPE11", Place.of("z1", "z1"))).isEmpty();
     }
 
     @Test
@@ -260,11 +261,11 @@ class JpaDirectoriesTest {
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at, ended_at) values ('DEF456', 'z1', '2026-10-12T09:00:00Z', '2026-10-12T10:00:00Z')");
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at, voided_at) values ('VOID11', 'z1', '2026-10-12T09:00:00Z', '2026-10-12T09:30:00Z')");
 
-        assertThat(sessions.idOfActiveSession("ABC123", "z1", "z1")).contains(active);
-        assertThat(sessions.idOfActiveSession("ABC123", "z2", "z2")).isEmpty();
-        assertThat(sessions.idOfActiveSession("DEF456", "z1", "z1")).isEmpty();
-        assertThat(sessions.idOfActiveSession("VOID11", "z1", "z1")).isEmpty();
-        assertThat(sessions.idOfActiveSession("ABC123", null, "z1")).isEmpty();
+        assertThat(sessions.idOfActiveSession("ABC123", Place.of("z1", "z1"))).contains(active);
+        assertThat(sessions.idOfActiveSession("ABC123", Place.of("z2", "z2"))).isEmpty();
+        assertThat(sessions.idOfActiveSession("DEF456", Place.of("z1", "z1"))).isEmpty();
+        assertThat(sessions.idOfActiveSession("VOID11", Place.of("z1", "z1"))).isEmpty();
+        assertThat(sessions.idOfActiveSession("ABC123", Place.of(null, "z1"))).isEmpty();
     }
 
     @Test
@@ -273,8 +274,8 @@ class JpaDirectoriesTest {
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at, voided_at) values ('BOTH11', 'z1', '2026-10-12T10:00:00Z', '2026-10-12T10:30:00Z')");
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at) values ('BOTH11', 'z1', '2026-10-12T08:00:00Z')");
 
-        assertThat(sessions.startOfActiveSession("VOID11", "z1", "z1")).isEmpty();
+        assertThat(sessions.startOfActiveSession("VOID11", Place.of("z1", "z1"))).isEmpty();
         // the newer session is voided, so the older active one counts
-        assertThat(sessions.startOfActiveSession("BOTH11", "z1", "z1")).contains(Instant.parse("2026-10-12T08:00:00Z"));
+        assertThat(sessions.startOfActiveSession("BOTH11", Place.of("z1", "z1"))).contains(Instant.parse("2026-10-12T08:00:00Z"));
     }
 }

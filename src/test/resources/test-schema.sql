@@ -7,11 +7,11 @@ create schema if not exists sessions;
 create schema if not exists identity;
 create schema if not exists ingestion;
 alter role current_user set search_path = rules, public;
--- the PostgREST role of ingestion-service: the grants of the published views of rule-service (rules.v_fines, rules.v_fine_evidence) go to it
+-- the role of ingestion-service: the grants of the published views of rule-service (rules.v_fines, rules.v_fine_evidence) go to it
 do $$
 begin
-  if not exists (select from pg_roles where rolname = 'service_role') then
-    create role service_role nologin;
+  if not exists (select from pg_roles where rolname = 'svc_ingestion') then
+    create role svc_ingestion nologin;
   end if;
 end
 $$;
@@ -96,6 +96,16 @@ create table identity.user_plates (
   label      text,
   created_at timestamptz not null default now()
 );
+create table identity.user_access_roles (
+  user_id   uuid not null,
+  role_code text not null,
+  primary key (user_id, role_code)
+);
+create table identity.access_role_permissions (
+  role_code  text not null,
+  permission text not null,
+  primary key (role_code, permission)
+);
 create table identity.user_sites (
   user_id    uuid not null,
   site_id    text not null,
@@ -143,6 +153,10 @@ create view mapping.v_zone_rules as select * from mapping.zone_rules;
 create view mapping.v_parking_spots as select * from mapping.parking_spots;
 create view identity.v_user_plates as select id, user_id, plate from identity.user_plates;
 create view identity.v_user_sites as select user_id, site_id from identity.user_sites;
+create view identity.v_user_permissions as
+  select distinct ur.user_id, rp.permission
+    from identity.user_access_roles ur
+    join identity.access_role_permissions rp on rp.role_code = ur.role_code;
 create view sessions.v_sessions as select * from sessions.sessions;
 create view ingestion.v_detections as
 select id, plate, corrected_plate, site_id, zone_id, image_path, confidence, review_status, at

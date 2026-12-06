@@ -13,13 +13,15 @@ import com.parkview.ruleengine.domain.value.ParkingSpot;
 import com.parkview.ruleengine.repository.ViolationRepository;
 import com.parkview.ruleengine.service.TestFixtures;
 import com.parkview.ruleengine.service.cache.SpotCacheService;
-import com.parkview.ruleengine.service.outbox.OutboxService;
+import com.parkview.platform.outbox.OutboxAutoConfiguration;
+import com.parkview.platform.outbox.OutboxService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
@@ -54,10 +56,11 @@ import static org.mockito.Mockito.when;
  * not at all, and every event of the service goes through the outbox (nothing is sent without a transaction).
  */
 @Testcontainers
-@DataJpaTest
+@DataJpaTest(properties = "parkview.outbox.relay-enabled=false")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({FineIssuingService.class, FineEvidenceService.class, FineEvents.class, OutboxService.class, JacksonAutoConfiguration.class,
+@ImportAutoConfiguration(OutboxAutoConfiguration.class)   // the library's OutboxService, entity and repository; no relay in this test
+@Import({FineIssuingService.class, FineEvidenceService.class, FineEvents.class, JacksonAutoConfiguration.class,
         FineIssuingTransactionTest.Config.class})
 class FineIssuingTransactionTest {
 
@@ -151,7 +154,7 @@ class FineIssuingTransactionTest {
         assertThat(row.get("rule_summary")).isEqualTo("No valid permit was registered for the plate: the spot requires a resident permit.");
         assertThat(row.get("image_paths").toString()).contains("snapshots/cam-1/a.jpg").contains("snapshots/cam-1/b.jpg");
         assertThat((BigDecimal) row.get("min_confidence")).isEqualByComparingTo("0.87");
-        assertThat(jdbc.queryForList("select routing_key from outbox_events where aggregate_id = ?", String.class, fine.getId().toString()))
+        assertThat(jdbc.queryForList("select event_type from outbox_events where aggregate_id = ?", String.class, fine.getId().toString()))
                 .containsExactly("fine.issued");
         assertThat(evidenceService.find(fine.getId())).isPresent();
     }

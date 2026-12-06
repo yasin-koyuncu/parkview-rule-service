@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Published: {@code fine.dispute.decided} on exchange {@code parkview.violation}, once when a dispute is closed. No actor.
+ * Published: {@code fine.dispute.decided} on topic {@code parkview.violation}, once when a dispute is closed. No actor.
  *
  * @param zoneId       null for a fine at a spot without a zone (ADR 0009)
  * @param siteId       always set

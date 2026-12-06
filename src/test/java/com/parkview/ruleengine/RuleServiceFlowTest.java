@@ -1,31 +1,29 @@
 package com.parkview.ruleengine;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.parkview.ruleengine.domain.type.PaidMethod;
 import com.parkview.ruleengine.domain.type.DisputeChannel;
 import com.parkview.ruleengine.domain.type.DisputeStatus;
+import com.parkview.platform.messaging.InvalidEventException;
+import com.parkview.ruleengine.messaging.KafkaFeed;
+import com.parkview.ruleengine.messaging.RuleEvents;
+import com.parkview.ruleengine.messaging.RuleKafkaListeners;
 import com.parkview.ruleengine.service.fine.DisputeService;
 import com.parkview.ruleengine.service.fine.FineManagementService;
-import com.parkview.ruleengine.web.ConflictException;
+import com.parkview.platform.web.ConflictException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.amqp.core.BindingBuilder;
-import org.springframework.amqp.core.Message;
-import org.springframework.amqp.core.Queue;
-import org.springframework.amqp.core.TopicExchange;
-import org.springframework.amqp.rabbit.core.RabbitAdmin;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.containers.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,38 +40,43 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 /**
- * The service as deployed, against real Postgres and RabbitMQ: events in, rows and events out.
+ * The service as deployed, against real Postgres and without a broker: events in through the Kafka listeners ({@link KafkaFeed} hands them the records the
+ * broker would deliver), rows and events out (the real outbox relay delivers to a {@link RecordingOutboxSink} instead of Kafka).
  * Mirrors the cases of the platform end-to-end suite without needing the whole compose stack.
  */
 @Testcontainers
 @SpringBootTest(properties = {
         "spring.datasource.password=unused-overridden-by-service-connection",
         "parkview.security.issuer=http://localhost:1/auth/v1",
+        "spring.kafka.listener.auto-startup=false",   // no broker: the listeners are called directly (KafkaFeed)
         "parkview.rule-engine.expire-sweep-ms=300",
         "parkview.rule-engine.stale-sweep-ms=300",
         "parkview.rule-engine.stale-minutes=15"})
 class RuleServiceFlowTest {
+
+    /** The sink of the relay: what the outbox would send to Kafka is recorded here (it replaces the Kafka sink of the platform, so no producer exists). */
+    @TestConfiguration
+    static class RecordingSinkConfiguration {
+        @Bean
+        RecordingOutboxSink recordingOutboxSink() {
+            return new RecordingOutboxSink();
+        }
+    }
 
     @Container
     @ServiceConnection
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16")
             .withInitScript("test-schema.sql");
 
-    @Container
-    @ServiceConnection
-    static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:3.13-management");
-
     private static final String SPOT_POLYGON = "[[0, 0], [0, 10], [10, 10], [10, 0]]";
     private static final List<List<Integer>> VEHICLE_IN_SPOT = List.of(List.of(0, 0), List.of(0, 10), List.of(10, 10), List.of(10, 0));
     private static final List<List<Integer>> VEHICLE_ELSEWHERE = List.of(List.of(100, 100), List.of(100, 110), List.of(110, 110), List.of(110, 100));
-    private static final String PROBE_QUEUE = "probe.violation-events";
-
     @Autowired
     JdbcTemplate jdbc;
     @Autowired
-    RabbitTemplate rabbit;
+    RuleKafkaListeners listeners;
     @Autowired
-    RabbitAdmin admin;
+    RecordingOutboxSink sink;
     @Autowired
     ObjectMapper mapper;
     @Autowired
@@ -81,16 +84,17 @@ class RuleServiceFlowTest {
     @Autowired
     DisputeService disputeService;
 
-    /** Every probe message that {@link #awaitEvent} has read ("routing key body"), so tests can also assert what was NOT repeated. */
+    /** Every published event that {@link #awaitEvent} has read ("event type body"), so tests can also assert what was NOT repeated. */
     private final List<String> consumed = new ArrayList<>();
+    private KafkaFeed feed;
+    private int read;
 
     @BeforeEach
     void setUp() {
         consumed.clear();
-        Queue probe = new Queue(PROBE_QUEUE, false, false, true);
-        admin.declareQueue(probe);
-        admin.declareBinding(BindingBuilder.bind(probe).to(new TopicExchange("parkview.violation", true, false)).with("#"));
-        admin.purgeQueue(PROBE_QUEUE, true);
+        feed = new KafkaFeed(listeners, mapper);
+        sink.clear();
+        read = 0;
     }
 
     private String newZone(String spotType, String permitType) {
@@ -107,13 +111,13 @@ class RuleServiceFlowTest {
     }
 
     private void detect(String zone, String plate, List<List<Integer>> polygon) {
-        rabbit.convertAndSend("parkview.vehicle", "vehicle.detected", Map.of(
+        feed.send("parkview.vehicle", "vehicle.detected", Map.of(
                 "cameraId", "cam-1", "zoneId", zone, "plate", plate, "vehiclePolygon", polygon,
                 "iou", 1.0, "confidence", 0.9, "timestamp", System.currentTimeMillis()));
     }
 
     private void detect(String zone, String plate, String vehicleClass) {
-        rabbit.convertAndSend("parkview.vehicle", "vehicle.detected", Map.of(
+        feed.send("parkview.vehicle", "vehicle.detected", Map.of(
                 "cameraId", "cam-1", "zoneId", zone, "plate", plate, "vehiclePolygon", VEHICLE_IN_SPOT,
                 "iou", 1.0, "confidence", 0.9, "timestamp", System.currentTimeMillis(), "vehicleClass", vehicleClass));
     }
@@ -129,27 +133,27 @@ class RuleServiceFlowTest {
         return jdbc.queryForMap("select * from spot_violations where plate = ?", plate);
     }
 
-    private JsonNode awaitEvent(String routingKey, String plate) {
+    private JsonNode awaitEvent(String eventType, String plate) {
         JsonNode[] found = new JsonNode[1];
         await().atMost(20, TimeUnit.SECONDS).pollInterval(Duration.ofMillis(200)).untilAsserted(() -> {
-            Message message;
-            while (found[0] == null && (message = rabbit.receive(PROBE_QUEUE)) != null) {
-                JsonNode body = mapper.readTree(new String(message.getBody(), StandardCharsets.UTF_8));
-                consumed.add(message.getMessageProperties().getReceivedRoutingKey() + " " + body);
-                if (routingKey.equals(message.getMessageProperties().getReceivedRoutingKey())
-                        && plate.equals(body.path("plate").asText())) {
-                    assertThat(message.getMessageProperties().getMessageId()).isNotBlank();
-                    assertThat((String) message.getMessageProperties().getHeader("x-event-type")).isEqualTo(routingKey);
+            List<RecordingOutboxSink.Published> all = sink.published();
+            while (found[0] == null && read < all.size()) {
+                RecordingOutboxSink.Published message = all.get(read++);
+                JsonNode body = mapper.readTree(message.body());
+                consumed.add(message.eventType() + " " + body);
+                if (eventType.equals(message.eventType()) && plate.equals(body.path("plate").asText())) {
+                    assertThat(message.messageId()).isNotNull();
+                    assertThat(message.topic()).isEqualTo(RuleEvents.VIOLATION_TOPIC);
                     found[0] = body;
                 }
             }
-            assertThat(found[0]).as("event " + routingKey + " for " + plate).isNotNull();
+            assertThat(found[0]).as("event " + eventType + " for " + plate).isNotNull();
         });
         return found[0];
     }
 
     private void detectOnView(String zone, String plate, List<List<Integer>> polygon, UUID viewId) {
-        rabbit.convertAndSend("parkview.vehicle", "vehicle.detected", Map.of(
+        feed.send("parkview.vehicle", "vehicle.detected", Map.of(
                 "cameraId", "cam-1", "zoneId", zone, "plate", plate, "vehiclePolygon", polygon,
                 "iou", 1.0, "confidence", 0.9, "timestamp", System.currentTimeMillis(), "viewId", viewId.toString()));
     }
@@ -285,7 +289,7 @@ class RuleServiceFlowTest {
         assertThat(violationRow(plate).get("fine_id")).isEqualTo(fineId);
         assertThat(violationRow(plate).get("fine_issued_at")).isNotNull();
 
-        rabbit.convertAndSend("parkview.payment", "payment.completed.fine", Map.of(
+        feed.send("parkview.payment", "payment.completed.fine", Map.of(
                 "paymentId", UUID.randomUUID().toString(), "referenceId", fineId.toString(), "referenceType", "FINE",
                 "amount", 700, "currency", "SEK", "timestamp", System.currentTimeMillis()));
 
@@ -300,8 +304,8 @@ class RuleServiceFlowTest {
         assertThat(paidEvent.get("currency").asText()).isEqualTo("SEK");
         assertThat(paidEvent.get("method").asText()).isEqualTo("online");
         assertThat(paidEvent.get("occurredAt").asText()).isNotBlank();
-        assertThat(paidEvent.fieldNames()).toIterable().containsExactlyInAnyOrder(
-                "fineId", "plate", "zoneId", "amount", "currency", "method", "occurredAt");
+        assertThat(paidEvent.propertyNames()).containsExactlyInAnyOrder(
+                "fineId", "plate", "zoneId", "siteId", "amount", "currency", "method", "occurredAt");
         Map<String, Object> paidFine = jdbc.queryForMap("select * from fines where id = ?", fineId);
         assertThat(paidFine.get("paid_method")).isEqualTo("online");
         assertThat(paidFine.get("paid_at")).isNotNull();
@@ -340,7 +344,7 @@ class RuleServiceFlowTest {
         JsonNode disputed = awaitEvent("fine.disputed", plate);
         assertThat(disputed.get("disputeId").asText()).isEqualTo(dispute.getId().toString());
         assertThat(disputed.get("channel").asText()).isEqualTo("driver");
-        assertThat(disputed.fieldNames()).toIterable().containsExactlyInAnyOrder("disputeId", "fineId", "plate", "zoneId", "channel", "occurredAt");
+        assertThat(disputed.propertyNames()).containsExactlyInAnyOrder("disputeId", "fineId", "plate", "zoneId", "siteId", "channel", "occurredAt");
         assertThatThrownBy(() -> fineService.markPaidManually(fineId, "Paid at the counter", PaidMethod.CASH, UUID.randomUUID()))
                 .isInstanceOf(ConflictException.class);
 
@@ -349,7 +353,7 @@ class RuleServiceFlowTest {
         JsonNode decided = awaitEvent("fine.dispute.decided", plate);
         assertThat(decided.get("outcome").asText()).isEqualTo("upheld");
         assertThat(decided.get("userId").asText()).isEqualTo(owner.toString());
-        assertThat(decided.fieldNames()).toIterable().containsExactlyInAnyOrder("disputeId", "fineId", "plate", "zoneId", "userId", "outcome", "occurredAt", "decisionNote");
+        assertThat(decided.propertyNames()).containsExactlyInAnyOrder("disputeId", "fineId", "plate", "zoneId", "siteId", "userId", "outcome", "occurredAt", "decisionNote");
         assertThat(jdbc.queryForObject("select paid from fines where id = ?", Boolean.class, fineId)).isTrue();
         Map<String, Object> row = jdbc.queryForMap("select * from fine_disputes where id = ?", dispute.getId());
         assertThat(row.get("status")).isEqualTo("upheld");
@@ -391,11 +395,11 @@ class RuleServiceFlowTest {
         awaitEvent("violation.created", plate);
 
         await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> assertThat(jdbc.queryForObject(
-                "select count(*) from outbox_events where routing_key = 'violation.created' and published_at is not null "
+                "select count(*) from outbox_events where event_type = 'violation.created' and published_at is not null "
                         + "and payload like ?", Integer.class, "%" + plate + "%")).isEqualTo(1));
         Map<String, Object> row = jdbc.queryForMap("select * from outbox_events where payload like ?", "%" + plate + "%");
         assertThat(row.get("aggregate_type")).isEqualTo("violation");
-        assertThat(row.get("exchange")).isEqualTo("parkview.violation");
+        assertThat(row.get("topic")).isEqualTo("parkview.violation");
         assertThat(row.get("attempts")).isEqualTo(0);
     }
 
@@ -414,15 +418,15 @@ class RuleServiceFlowTest {
     }
 
     private void payOnline(UUID fineId, String paymentId) {
-        rabbit.convertAndSend("parkview.payment", "payment.completed.fine", Map.of(
+        feed.send("parkview.payment", "payment.completed.fine", Map.of(
                 "paymentId", paymentId, "referenceId", fineId.toString(), "referenceType", "FINE",
                 "amount", jdbc.queryForObject("select amount from fines where id = ?", java.math.BigDecimal.class, fineId),
                 "currency", "SEK",
                 "timestamp", System.currentTimeMillis()));
     }
 
-    private long published(String routingKey, String plate) {
-        return consumed.stream().filter(m -> m.startsWith(routingKey + " ") && m.contains("\"" + plate + "\"")).count();
+    private long published(String eventType, String plate) {
+        return consumed.stream().filter(m -> m.startsWith(eventType + " ") && m.contains("\"" + plate + "\"")).count();
     }
 
     @Test
@@ -508,7 +512,7 @@ class RuleServiceFlowTest {
         JsonNode event = awaitEvent("fine.voided", plateOf(fineId));
         awaitEvent("fine.paid", plateOf(marker));
         assertThat(event.get("fineId").asText()).isEqualTo(fineId.toString());
-        assertThat(event.fieldNames()).toIterable().containsExactlyInAnyOrder("fineId", "plate", "zoneId", "occurredAt");
+        assertThat(event.propertyNames()).containsExactlyInAnyOrder("fineId", "plate", "zoneId", "siteId", "occurredAt");
         assertThat(published("fine.voided", plateOf(fineId))).isEqualTo(1);
         assertThat(published("fine.paid", plateOf(fineId))).isZero();
         Map<String, Object> fine = jdbc.queryForMap("select * from fines where id = ?", fineId);
@@ -591,7 +595,7 @@ class RuleServiceFlowTest {
         assertThat(violationRow(plate).get("resolved_at")).as("still open until the session ends").isNull();
 
         for (int i = 0; i < 2; i++) {
-            rabbit.convertAndSend("parkview.session", "session.ended", Map.of(
+            feed.send("parkview.session", "session.ended", Map.of(
                     "sessionId", UUID.randomUUID().toString(), "plate", plate, "zoneId", zone,
                     "endedAt", java.time.Instant.now().toString(), "occurredAt", java.time.Instant.now().toString(), "cost", 0, "currency", "SEK"));
         }
@@ -613,7 +617,7 @@ class RuleServiceFlowTest {
         jdbc.update("update spot_violations set grace_until = now() - interval '1 minute' where plate = ?", plate);
         awaitEvent("fine.issued", plate);
 
-        rabbit.convertAndSend("parkview.session", "session.ended", Map.of(
+        feed.send("parkview.session", "session.ended", Map.of(
                 "plate", plate, "zoneId", zone, "endedAt", java.time.Instant.now().plusSeconds(5).toString()));
         awaitProcessed();
 
@@ -625,7 +629,7 @@ class RuleServiceFlowTest {
     void anObservationOlderThanTheMaximumAgeIsDroppedWhileAFreshOneOfTheSameCarIsNot() {
         String zone = newZone("no_parking", null);
         String stale = newPlate();
-        rabbit.convertAndSend("parkview.vehicle", "vehicle.detected", Map.of(
+        feed.send("parkview.vehicle", "vehicle.detected", Map.of(
                 "cameraId", "cam-1", "zoneId", zone, "plate", stale, "vehiclePolygon", VEHICLE_IN_SPOT,
                 "iou", 1.0, "confidence", 0.9, "timestamp", System.currentTimeMillis() - 20 * 60_000L));
 
@@ -718,17 +722,13 @@ class RuleServiceFlowTest {
     }
 
     @Test
-    void invalidVehicleDetectedPayloadsAreDeadLettered() {
+    void invalidVehicleDetectedPayloadsAreRefusedForGoodAndCreateNothing() {
+        // the dead letter itself (<topic>.rule-service.dlt) is the platform's: here the listener must refuse the record as invalid, which the error handler does not retry
         String marker = "bad-" + UUID.randomUUID();
-        rabbit.convertAndSend("parkview.vehicle", "vehicle.detected", Map.of("cameraId", marker, "plate", "ABC123"));
 
-        await().atMost(20, TimeUnit.SECONDS).pollInterval(Duration.ofMillis(300)).untilAsserted(() -> {
-            boolean found = false;
-            Message message;
-            while ((message = rabbit.receive("parkview.dlq")) != null) {
-                found |= new String(message.getBody(), StandardCharsets.UTF_8).contains(marker);
-            }
-            assertThat(found).as("message dead-lettered").isTrue();
-        });
+        assertThatThrownBy(() -> feed.send("parkview.vehicle", "vehicle.detected", Map.of("cameraId", marker, "plate", "ABC123")))
+                .isInstanceOf(InvalidEventException.class);
+
+        awaitProcessed();   // a valid event after the bad one is handled, so the service did not stop on the bad record
     }
 }

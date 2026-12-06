@@ -6,7 +6,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
- * Consumed: {@code payment.completed.fine} on exchange {@code parkview.payment}, published by payment-service.
+ * Consumed: {@code payment.completed.fine} on topic {@code parkview.payment}, published by payment-service.
  *
  * @param referenceId id of the paid fine
  * @param amount      what payment-service charged; with {@code currency} (ISO 4217) compared with the fine
