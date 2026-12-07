@@ -9,7 +9,7 @@ paths:
   - "src/main/java/com/parkview/ruleengine/service/retention/**"
   - "src/test/resources/test-schema.sql"
   - "src/test/java/com/parkview/ruleengine/persistence/**"
-last-verified: 2026-11-19
+last-verified: 2026-12-06
 ---
 
 # Baseline, views and read models
@@ -23,12 +23,13 @@ The schema `rules` and the role `svc_rule` (and the grants to the roles of the r
 * A baseline is the final schema: no fill triggers, no reconcile logic, no `if exists` migration guards, no demo seeds. Inside the schema foreign keys restrict: nothing is deleted by a cascade, only by the retention job. No foreign key leaves the schema; ids of spots, zones, sites, cameras and users are plain columns, and mapping deletions are handled by reacting to `map.updated`.
 * Rules in the database, not only in code: `spot_violations_open_uq`, `spot_violations_fine_uq`, `fine_disputes_one_open_uq`, and the trigger `fine_evidence_immutable` (the frozen evidence, CLAUDE.md §3; the retention transaction may replace `plate`, `image_paths`, `detection_ids` only).
 * Money columns follow ADR 0014: amount plus `currency` (`^[A-Z]{3}$`).
+* A plate is `(country, plate)` (ADR 0025 D9): every table with a `plate` has `country text not null default 'SE'` and a `<table>_country_check (country ~ '^[A-Z]{2}$')`, and every unique or lookup index on a plate starts with `country` (`spot_violations_open_uq`, `fines_plate_issued_idx`, `plate_permits_plate_idx`, `spot_violations_plate_detected_idx`). The evidence guard compares the whole row but `plate`, `image_paths` and `detection_ids`, so the country is frozen with it; retention anonymises the text, never the country. A published view that exposes a plate gets `country` as its last column (a reader maps by name, an added column breaks nobody).
 
 ## Foreign data
 
 * Other services' data is read only through `@Immutable` read models with `@Table(schema, name)` over the published views of mapping, sessions, identity and ingestion (listed in CLAUDE.md §1). They map a subset of the view, never write, and Liquibase never touches them.
 * Each read sits behind a port in `client/` (`ZoneDirectory`, `SpotDirectory`, `ActiveSessionDirectory`, ...) with the JPA implementation in `client/jpa`, so it can become an API call without touching business code.
-* `src/test/resources/test-schema.sql` recreates those foreign schemas and views as the owners publish them. When an owner changes a view, change the script in the same step.
+* `src/test/resources/test-schema.sql` recreates those foreign schemas and views as the owners publish them. When an owner changes a view, change the script in the same step (`identity.v_user_plates` and `sessions.v_sessions` carry `country`; `PlateOwnerView` and `SessionView` map it, a null is read as `SE`; `ingestion.v_detections` and its `detections` table carry it too, and `DetectionViewRepository.findInvolved` filters on it, so evidence never contains a detection of another country).
 
 ## Published views
 

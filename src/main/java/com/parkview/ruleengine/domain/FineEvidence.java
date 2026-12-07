@@ -39,6 +39,10 @@ public class FineEvidence {
     @Column(nullable = false)
     private String plate;
 
+    /** The registration country of the plate (ADR 0025 D9); frozen with the evidence, the retention job keeps it. */
+    @Column(nullable = false)
+    private String country;
+
     @Column(name = "site_id", nullable = false)
     private String siteId;
 
@@ -106,6 +110,7 @@ public class FineEvidence {
         FineEvidence evidence = new FineEvidence();
         evidence.fineId = fine.getId();
         evidence.plate = fine.getPlate();
+        evidence.country = fine.getCountry();
         evidence.siteId = fine.getSiteId();
         evidence.siteAddress = siteAddress;
         evidence.zoneId = fine.getZoneId();

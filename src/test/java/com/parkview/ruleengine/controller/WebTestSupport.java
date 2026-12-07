@@ -28,18 +28,34 @@ final class WebTestSupport {
     /** The plates of a user are not in the token: a token helper records them here for its subject, {@link TestPlates} serves them. */
     private static final Map<String, Set<String>> PLATES_OF_USER = new ConcurrentHashMap<>();
 
+    /** The same plates with the country each is registered in, as {@link Plates#key} strings (ADR 0025 D9). */
+    private static final Map<String, Set<String>> PLATE_KEYS_OF_USER = new ConcurrentHashMap<>();
+
     /** The sites of an operator are not in the token either: a token helper records them here for its subject, {@link TestSites} serves them. */
     private static final Map<String, Set<String>> SITES_OF_USER = new ConcurrentHashMap<>();
 
     private WebTestSupport() {
     }
 
-    /** The {@link PlateDirectory} of the web-layer tests: the plates given to the token helpers of this class. */
+    /**
+     * The {@link PlateDirectory} of the web-layer tests: the plates given to the token helpers of this class. A plate is given as
+     * {@code "ABC 123"} (a Swedish plate) or with its country in front, {@code "NO:AB 12345"}.
+     */
     @TestConfiguration(proxyBeanMethods = false)
     static class TestPlates {
         @Bean
         PlateDirectory plateDirectory() {
-            return userId -> PLATES_OF_USER.getOrDefault(userId, Set.of());
+            return new PlateDirectory() {
+                @Override
+                public Set<String> platesOf(String userId) {
+                    return PLATES_OF_USER.getOrDefault(userId, Set.of());
+                }
+
+                @Override
+                public Set<String> countryPlateKeysOf(String userId) {
+                    return PLATE_KEYS_OF_USER.getOrDefault(userId, Set.of());
+                }
+            };
         }
     }
 
@@ -102,8 +118,20 @@ final class WebTestSupport {
         return token(role, permissions, List.of(), zones, ACTOR_ID);
     }
 
+    /** The country of a test plate: the part before a colon ({@code NO:AB 12345}), else {@code SE}. */
+    private static String countryOf(String plate) {
+        int colon = plate.indexOf(':');
+        return colon < 0 ? Plates.DEFAULT_COUNTRY : plate.substring(0, colon);
+    }
+
+    private static String textOf(String plate) {
+        return plate.substring(plate.indexOf(':') + 1);
+    }
+
     static RequestPostProcessor token(String role, List<String> permissions, List<String> plates, List<String> zones, String subject) {
-        Set<String> normalizedPlates = plates.stream().map(Plates::normalize).collect(Collectors.toUnmodifiableSet());
+        Set<String> normalizedPlates = plates.stream().map(p -> Plates.normalize(textOf(p))).collect(Collectors.toUnmodifiableSet());
+        Set<String> plateKeys = plates.stream().map(p -> Plates.key(countryOf(p), Plates.normalize(textOf(p))))
+                .collect(Collectors.toUnmodifiableSet());
         Set<String> sites = Set.copyOf(zones);
         Map<String, Object> appMetadata = new HashMap<>(Map.of("role", role));
         if (permissions != null) {
@@ -116,6 +144,7 @@ final class WebTestSupport {
         // request is made, not when the token is built, or the last token built would decide for all of them.
         return request -> {
             PLATES_OF_USER.put(subject, normalizedPlates);
+            PLATE_KEYS_OF_USER.put(subject, plateKeys);
             SITES_OF_USER.put(subject, sites);
             return authentication.postProcessRequest(request);
         };

@@ -45,7 +45,7 @@ public class FineEvidenceService {
     /** Writes the evidence of a fine that is being issued for {@code violation}. */
     @Transactional(propagation = Propagation.MANDATORY)
     public FineEvidence record(Fine fine, Violation violation) {
-        List<DetectionDirectory.Detection> involved = detections.involvedIn(fine.getPlate(), fine.getSiteId(),
+        List<DetectionDirectory.Detection> involved = detections.involvedIn(fine.getCountry(), fine.getPlate(), fine.getSiteId(),
                 violation.getDetectedAt().minus(LOOKBACK), fine.getIssuedAt(), MAX_DETECTIONS);
         List<String> images = involved.stream().map(DetectionDirectory.Detection::imagePath).filter(p -> p != null).toList();
         BigDecimal minConfidence = involved.stream().map(DetectionDirectory.Detection::confidence)

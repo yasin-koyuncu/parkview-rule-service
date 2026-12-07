@@ -12,17 +12,17 @@ import java.util.UUID;
 public interface PlatePermitRepository extends JpaRepository<PlatePermit, UUID>, JpaSpecificationExecutor<PlatePermit> {
 
     /**
-     * How many of the given (lower-case) permit types the plate holds in a zone of a site: a permit of the type
+     * How many of the given (lower-case) permit types the plate of the country holds in a zone of a site: a permit of the type
      * (case-insensitive) for every site, for the whole site, or for the zone, valid at {@code at}.
      */
     @Query("""
             select count(distinct lower(p.permitType)) from PlatePermit p
-            where p.plate = :plate and lower(p.permitType) in :permitTypes
+            where p.country = :country and p.plate = :plate and lower(p.permitType) in :permitTypes
               and (p.siteId is null or p.siteId = :siteId)
               and (p.zoneId is null or p.zoneId = :zoneId)
               and p.validFrom <= :at and (p.validTo is null or p.validTo > :at)
             """)
-    long countHeldTypes(String plate, Collection<String> permitTypes, String siteId, String zoneId, Instant at);
+    long countHeldTypes(String country, String plate, Collection<String> permitTypes, String siteId, String zoneId, Instant at);
 
     /**
      * Same at a spot without a zone: a permit for every site or for the whole site; a permit for a zone does not cover the
@@ -30,9 +30,9 @@ public interface PlatePermitRepository extends JpaRepository<PlatePermit, UUID>,
      */
     @Query("""
             select count(distinct lower(p.permitType)) from PlatePermit p
-            where p.plate = :plate and lower(p.permitType) in :permitTypes
+            where p.country = :country and p.plate = :plate and lower(p.permitType) in :permitTypes
               and (p.siteId is null or p.siteId = :siteId) and p.zoneId is null
               and p.validFrom <= :at and (p.validTo is null or p.validTo > :at)
             """)
-    long countHeldTypesAtSite(String plate, Collection<String> permitTypes, String siteId, Instant at);
+    long countHeldTypesAtSite(String country, String plate, Collection<String> permitTypes, String siteId, Instant at);
 }

@@ -120,11 +120,11 @@ class FineIssuingTransactionTest {
     void setUp() {
         jdbc.execute("truncate fine_evidence, fines, spot_violations, outbox_events cascade");
         spot = TestFixtures.spot("permit", "resident", 0, 30);
-        when(owners.ownerOf(any())).thenReturn(Optional.empty());
+        when(owners.ownerOf(any(), any())).thenReturn(Optional.empty());
         when(sites.currencyOf(any())).thenReturn(Optional.of("SEK"));
         when(zones.addressOf(any())).thenReturn(Optional.of("Storgatan 1"));
         when(spots.spotNumberOf(spot.id())).thenReturn(Optional.of("A1"));
-        when(detections.involvedIn(any(), any(), any(), any(), anyInt())).thenReturn(List.of(
+        when(detections.involvedIn(any(), any(), any(), any(), any(), anyInt())).thenReturn(List.of(
                 new DetectionDirectory.Detection(UUID.randomUUID(), "snapshots/cam-1/a.jpg", new BigDecimal("0.91"), NOW.minusSeconds(120)),
                 new DetectionDirectory.Detection(UUID.randomUUID(), "snapshots/cam-1/b.jpg", new BigDecimal("0.87"), NOW.minusSeconds(240))));
     }
@@ -177,7 +177,7 @@ class FineIssuingTransactionTest {
     @Test
     void aFailureWhileWritingTheEvidenceRollsBackTheFineAndTheEvent() {
         Violation violation = dueViolation();
-        when(detections.involvedIn(any(), any(), any(), any(), anyInt())).thenThrow(new IllegalStateException("detections unreadable"));
+        when(detections.involvedIn(any(), any(), any(), any(), any(), anyInt())).thenThrow(new IllegalStateException("detections unreadable"));
 
         assertThatThrownBy(() -> tx.execute(status -> issuing.issueFine(violations.findById(violation.getId()).orElseThrow())))
                 .isInstanceOf(IllegalStateException.class);

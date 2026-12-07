@@ -34,7 +34,8 @@ public class PublicFineController {
 
     @PostMapping("/{fineId}/lookup")
     @Operation(summary = "Read a fine with its number and the plate, without signing in",
-            description = "The plate goes in the body, never in the URL. An unknown number and a wrong plate give the same 404; after five wrong plates "
+            description = "The plate goes in the body, never in the URL, with the country that registered it (country, default SE; the same text "
+                    + "in another country is another plate). An unknown number and a wrong plate give the same 404; after five wrong plates "
                     + "for one number within 15 minutes the number answers 429 with Retry-After. The answer is the plain-language explanation of the fine "
                     + "and its status: no pictures, no detection ids, no keeper, no internal ids.")
     @ApiResponse(responseCode = "200", description = "The fine")
@@ -43,7 +44,7 @@ public class PublicFineController {
     @ApiResponse(responseCode = "429", description = "Too many wrong plates for this fine number; see Retry-After")
     public ResponseEntity<PublicFineResponse> lookup(@PathVariable UUID fineId, @Valid @RequestBody PublicFineLookupRequest request,
                                                      HttpServletRequest http) {
-        PublicFineResponse body = publicFines.lookup(fineId, request.plate(), clientAddress(http));
+        PublicFineResponse body = publicFines.lookup(fineId, request.country(), request.plate(), clientAddress(http));
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header("X-Robots-Tag", "noindex")

@@ -31,7 +31,11 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -142,23 +146,24 @@ class ListenersTest {
     void publishedEventsUseTheCatalogueFieldNames() throws Exception {
         UUID id = UUID.randomUUID();
         var created = mapper.readTree(mapper.writeValueAsString(new ViolationCreatedEvent(
-                id, "ABC123", "z1", "Storgatan 1", "z1", "Storgatan 1", "cam", null, id, "A1", ViolationType.WRONG_PERMIT, 30, 1L, id)));
+                id, "ABC123", "SE", "z1", "Storgatan 1", "z1", "Storgatan 1", "cam", null, id, "A1", ViolationType.WRONG_PERMIT, 30, 1L, id)));
         var resolved = mapper.readTree(mapper.writeValueAsString(new ViolationResolvedEvent(
-                id, "ABC123", "z1", "z1", ResolutionReason.CORRECTED, Instant.parse("2026-10-09T10:00:00Z"))));
+                id, "ABC123", "SE", "z1", "z1", ResolutionReason.CORRECTED, Instant.parse("2026-10-09T10:00:00Z"))));
         var fine = mapper.readTree(mapper.writeValueAsString(new FineIssuedEvent(
-                id, id, "ABC123", null, "z1", null, "z1", null, new BigDecimal("700.00"), "SEK", 1L, ViolationType.WRONG_VEHICLE_TYPE, id)));
+                id, id, "ABC123", "SE", null, "z1", null, "z1", null, new BigDecimal("700.00"), "SEK", 1L, ViolationType.WRONG_VEHICLE_TYPE, id)));
 
-        assertThat(created.propertyNames()).containsExactlyInAnyOrder("violationId", "plate", "zoneId",
+        assertThat(created.propertyNames()).containsExactlyInAnyOrder("violationId", "plate", "country", "zoneId",
                 "zoneAddress", "siteId", "siteAddress", "cameraId", "userId", "spotId", "spotNumber", "violationType", "graceMinutes",
                 "timestamp", "sessionId");
         assertThat(created.get("sessionId").asText()).isEqualTo(id.toString());
         assertThat(created.get("violationType").asText()).isEqualTo("WRONG_PERMIT");
         assertThat(resolved.propertyNames()).containsExactlyInAnyOrder(
-                "violationId", "plate", "zoneId", "siteId", "reason", "occurredAt");
+                "violationId", "plate", "country", "zoneId", "siteId", "reason", "occurredAt");
         assertThat(resolved.get("reason").asText()).isEqualTo("CORRECTED");
         assertThat(resolved.get("occurredAt").asText()).isEqualTo("2026-10-09T10:00:00Z");
         assertThat(fine.propertyNames()).containsExactlyInAnyOrder(
-                "fineId", "violationId", "plate", "userId", "zoneId", "zoneAddress", "siteId", "siteAddress", "amount", "currency", "timestamp",
+                "fineId", "violationId", "plate", "country", "userId", "zoneId", "zoneAddress", "siteId", "siteAddress", "amount", "currency",
+                "timestamp",
                 "violationType", "sessionId");
         assertThat(fine.get("sessionId").asText()).isEqualTo(id.toString());
         assertThat(fine.get("violationType").asText()).isEqualTo("WRONG_VEHICLE_TYPE");
@@ -170,17 +175,17 @@ class ListenersTest {
     void fineLifecycleEventsHaveExactlyTheAgreedFieldsAndNoFreeTextOrActor() throws Exception {
         UUID id = UUID.randomUUID();
         Instant at = Instant.parse("2026-10-09T10:00:00Z");
-        var paid = mapper.readTree(mapper.writeValueAsString(new FinePaidEvent(id, "ABC123", "z1", "z1", new BigDecimal("700.00"), "SEK", "cash", at)));
-        var voided = mapper.readTree(mapper.writeValueAsString(new FineVoidedEvent(id, "ABC123", "z1", "z1", at)));
+        var paid = mapper.readTree(mapper.writeValueAsString(new FinePaidEvent(id, "ABC123", "SE", "z1", "z1", new BigDecimal("700.00"), "SEK", "cash", at)));
+        var voided = mapper.readTree(mapper.writeValueAsString(new FineVoidedEvent(id, "ABC123", "SE", "z1", "z1", at)));
 
         assertThat(paid.propertyNames()).containsExactlyInAnyOrder(
-                "fineId", "plate", "zoneId", "siteId", "amount", "currency", "method", "occurredAt");
+                "fineId", "plate", "country", "zoneId", "siteId", "amount", "currency", "method", "occurredAt");
         assertThat(paid.get("fineId").asText()).isEqualTo(id.toString());
         assertThat(paid.get("amount").decimalValue()).isEqualByComparingTo("700");
         assertThat(paid.get("currency").asText()).isEqualTo("SEK");
         assertThat(paid.get("method").asText()).isEqualTo("cash");
         assertThat(paid.get("occurredAt").asText()).isEqualTo("2026-10-09T10:00:00Z");
-        assertThat(voided.propertyNames()).containsExactlyInAnyOrder("fineId", "plate", "zoneId", "siteId", "occurredAt");
+        assertThat(voided.propertyNames()).containsExactlyInAnyOrder("fineId", "plate", "country", "zoneId", "siteId", "occurredAt");
         assertThat(voided.get("occurredAt").asText()).isEqualTo("2026-10-09T10:00:00Z");
     }
 
@@ -193,8 +198,56 @@ class ListenersTest {
         new SessionEventHandler(violations).onSessionEnded(new SessionEndedEvent("abc 123", "z1", ended, Instant.parse("2026-10-09T10:00:00Z")));
         new SessionEventHandler(violations).onSessionEnded(new SessionEndedEvent("ABC123", "z1", null, Instant.parse("2026-10-09T10:00:00Z")));
 
-        verify(violations).resolveEnded("ABC123", Place.of(null, "z1"), ended);
-        verify(violations).resolveEnded("ABC123", Place.of(null, "z1"), Instant.parse("2026-10-09T10:00:00Z"));
+        verify(violations).resolveEnded("SE", "ABC123", Place.of(null, "z1"), ended);
+        verify(violations).resolveEnded("SE", "ABC123", Place.of(null, "z1"), Instant.parse("2026-10-09T10:00:00Z"));
+    }
+
+    @Test
+    void sessionEndedOfAForeignPlateResolvesOnlyTheViolationsOfThatCountry() {
+        ViolationResolver violations = mock(ViolationResolver.class);
+        Instant ended = Instant.parse("2026-10-09T09:55:00Z");
+
+        new SessionEventHandler(violations).onSessionEnded(new SessionEndedEvent("ab 12345", "NO", "z1", null, ended, null));
+
+        verify(violations).resolveEnded("NO", "AB12345", Place.of(null, "z1"), ended);
+        verify(violations, never()).resolveEnded(eq("SE"), anyString(), any(), any());
+    }
+
+    @Test
+    void theCountryOfASessionEndedPayloadIsReadAndItsAbsenceMeansSE() throws Exception {
+        String template = "{\"plate\":\"ABC123\",\"zoneId\":\"z1\"%s}";
+
+        SessionEndedEvent norwegian = mapper.readValue(template.formatted(",\"country\":\"NO\""), SessionEndedEvent.class);
+        SessionEndedEvent absent = mapper.readValue(template.formatted(""), SessionEndedEvent.class);
+        SessionEndedEvent explicitNull = mapper.readValue(template.formatted(",\"country\":null"), SessionEndedEvent.class);
+        SessionEndedEvent notACountry = mapper.readValue(template.formatted(",\"country\":\"Norway\""), SessionEndedEvent.class);
+
+        assertThat(norwegian.plateCountry()).isEqualTo("NO");
+        assertThat(validator.validate(norwegian)).isEmpty();
+        assertThat(absent.plateCountry()).isEqualTo("SE");
+        assertThat(explicitNull.plateCountry()).isEqualTo("SE");
+        assertThat(validator.validate(absent)).isEmpty();
+        assertThat(validator.validate(notACountry)).isNotEmpty();
+    }
+
+    @Test
+    void theCountryOfAVehicleDetectedPayloadIsReadAndItsAbsenceMeansSE() throws Exception {
+        String template = "{\"cameraId\":\"c\",\"zoneId\":\"z\",\"plate\":\"ABC123\",\"vehiclePolygon\":[[0,0],[0,1],[1,1]]%s}";
+
+        VehicleDetectedEvent norwegian = mapper.readValue(template.formatted(",\"country\":\"NO\""), VehicleDetectedEvent.class);
+        VehicleDetectedEvent legacy = mapper.readValue(template.formatted(""), VehicleDetectedEvent.class);
+        VehicleDetectedEvent explicitNull = mapper.readValue(template.formatted(",\"country\":null"), VehicleDetectedEvent.class);
+        VehicleDetectedEvent lowerCase = mapper.readValue(template.formatted(",\"country\":\"no\""), VehicleDetectedEvent.class);
+
+        assertThat(norwegian.country()).isEqualTo("NO");
+        assertThat(norwegian.plateCountry()).isEqualTo("NO");
+        assertThat(validator.validate(norwegian)).isEmpty();
+        assertThat(legacy.country()).isNull();
+        assertThat(legacy.plateCountry()).isEqualTo("SE");
+        assertThat(explicitNull.plateCountry()).isEqualTo("SE");
+        assertThat(validator.validate(legacy)).isEmpty();
+        // the contract says upper case: anything else is not a country code
+        assertThat(validator.validate(lowerCase)).isNotEmpty();
     }
 
     @Test
@@ -275,8 +328,8 @@ class ListenersTest {
         ViolationResolver violations = mock(ViolationResolver.class);
         Instant ended = Instant.parse("2026-10-09T09:55:00Z");
 
-        new SessionEventHandler(violations).onSessionEnded(new SessionEndedEvent("ABC123", null, "s1", ended, null));
+        new SessionEventHandler(violations).onSessionEnded(new SessionEndedEvent("ABC123", null, null, "s1", ended, null));
 
-        verify(violations).resolveEnded("ABC123", Place.of("s1", null), ended);
+        verify(violations).resolveEnded("SE", "ABC123", Place.of("s1", null), ended);
     }
 }

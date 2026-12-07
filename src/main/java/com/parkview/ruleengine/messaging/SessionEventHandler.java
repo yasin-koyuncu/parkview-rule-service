@@ -26,7 +26,7 @@ public class SessionEventHandler {
             return;
         }
         Place place = event.place();
-        int resolved = violationResolver.resolveEnded(plate, place, event.endTime());
+        int resolved = violationResolver.resolveEnded(event.plateCountry(), plate, place, event.endTime());
         if (resolved > 0) {
             log.debug("Session ended at site {} zone {}: {} violations resolved as LEFT", place.siteId(), place.zoneId(), resolved);
         }

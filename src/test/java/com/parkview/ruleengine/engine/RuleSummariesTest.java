@@ -50,8 +50,8 @@ class RuleSummariesTest {
         evaluator = new ViolationEvaluator(ruleCache, new RuleResolver(holidays, metrics), permits, sessions, vehicles, properties, metrics);
         when(ruleCache.rulesOf(Place.of(ZONE_ID, ZONE_ID))).thenReturn(List.of());
         when(vehicles.lookup(anyString(), anyString())).thenReturn(Optional.empty());
-        when(sessions.startOfActiveSession(anyString(), any(Place.class))).thenReturn(Optional.empty());
-        when(permits.holdsAll(anyString(), any(Place.class), any(), any())).thenReturn(true);
+        when(sessions.startOfActiveSession(anyString(), anyString(), any(Place.class))).thenReturn(Optional.empty());
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(true);
     }
 
     private static ParkingSpot spot(String type, String permitType, int maxMinutes) {
@@ -62,14 +62,14 @@ class RuleSummariesTest {
     private Finding assess(ParkingSpot spot, boolean insideLines, int zoneMax, ZoneRule... rules) {
         when(ruleCache.rulesOf(Place.of(ZONE_ID, ZONE_ID))).thenReturn(List.of(rules));
         ZoneInfo zone = new ZoneInfo("Storgatan 1", zoneMax, "SE", ZoneInfo.DEFAULT_TIMEZONE);
-        return evaluator.assess(new Observation(zone, spot, insideLines, PLATE, VehicleClass.CAR, NOW)).orElseThrow();
+        return evaluator.assess(new Observation(zone, spot, insideLines, PLATE, "SE", VehicleClass.CAR, NOW)).orElseThrow();
     }
 
     @Test
     void assessAndEvaluateAgree() {
         ParkingSpot noParking = spot("no_parking", null, 0);
         ZoneInfo zone = new ZoneInfo("Storgatan 1", 0, "SE", ZoneInfo.DEFAULT_TIMEZONE);
-        Observation observation = new Observation(zone, noParking, true, PLATE, VehicleClass.CAR, NOW);
+        Observation observation = new Observation(zone, noParking, true, PLATE, "SE", VehicleClass.CAR, NOW);
 
         assertThat(evaluator.evaluate(observation)).contains(ViolationType.NO_PARKING);
         assertThat(evaluator.assess(observation).map(Finding::type)).contains(ViolationType.NO_PARKING);
@@ -112,7 +112,7 @@ class RuleSummariesTest {
 
     @Test
     void aMissingPermitNamesWhatTheSpotAndTheRuleDemand() {
-        when(permits.holdsAll(anyString(), any(Place.class), any(), any())).thenReturn(false);
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(false);
 
         Finding spotOnly = assess(spot("permit", "Resident", 0), true, 0);
         Finding both = assess(spot("permit", "resident", 0), true, 0, Rules.rule().permit("disabled").build());
@@ -125,7 +125,7 @@ class RuleSummariesTest {
 
     @Test
     void anOverstayNamesTheLimitAndWhereItCameFrom() {
-        when(sessions.startOfActiveSession(PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(3 * 3600)));
+        when(sessions.startOfActiveSession("SE", PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(3 * 3600)));
 
         Finding byRule = assess(spot("paid", null, 0), true, 240, Rules.rule().maxMinutes(60).build());
         Finding bySpot = assess(spot("timed", null, 90), true, 240);

@@ -100,6 +100,61 @@ class PermitControllerTest {
     }
 
     @Test
+    void aPermitWithoutACountryIsSwedishAndTheResponseSaysSo() throws Exception {
+        mvc.perform(post("/api/v1/permits").contentType(MediaType.APPLICATION_JSON).content(BODY)
+                        .with(user("operator", List.of(), List.of("z1"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.country").value("SE"));
+
+        org.mockito.ArgumentCaptor<CreatePermitRequest> request = org.mockito.ArgumentCaptor.forClass(CreatePermitRequest.class);
+        verify(permitService).grant(request.capture(), eq("user-1"));
+        org.assertj.core.api.Assertions.assertThat(request.getValue().country()).isEqualTo("SE");
+    }
+
+    @Test
+    void aPermitIsGrantedToAPlateOfAnotherCountryAndThatPlateMayHaveAForeignFormat() throws Exception {
+        // 9 characters is no Swedish plate, a Danish one may be longer than a Swedish
+        String body = "{\"plate\":\"ab 123456\",\"country\":\"DK\",\"permitType\":\"resident\",\"zoneId\":\"z1\"}";
+        when(permitService.grant(any(CreatePermitRequest.class), anyString())).thenAnswer(inv -> {
+            CreatePermitRequest r = inv.getArgument(0);
+            PlatePermit p = PlatePermit.grant("AB123456", r.country(), "resident", "z1", "z1", T, null, "user-1");
+            ReflectionTestUtils.setField(p, "id", UUID.randomUUID());
+            return p;
+        });
+
+        mvc.perform(post("/api/v1/permits").contentType(MediaType.APPLICATION_JSON).content(body)
+                        .with(user("operator", List.of(), List.of("z1"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.plate").value("AB123456"))
+                .andExpect(jsonPath("$.country").value("DK"));
+
+        org.mockito.ArgumentCaptor<CreatePermitRequest> request = org.mockito.ArgumentCaptor.forClass(CreatePermitRequest.class);
+        verify(permitService).grant(request.capture(), eq("user-1"));
+        org.assertj.core.api.Assertions.assertThat(request.getValue().country()).isEqualTo("DK");
+    }
+
+    @Test
+    void aCountryThatIsNoCountryCodeIsRejected() throws Exception {
+        for (String country : List.of("Norway", "N", "12", "S-")) {
+            String body = "{\"plate\":\"ABC123\",\"country\":\"" + country + "\",\"permitType\":\"resident\",\"zoneId\":\"z1\"}";
+            mvc.perform(post("/api/v1/permits").contentType(MediaType.APPLICATION_JSON).content(body)
+                            .with(user("operator", List.of(), List.of("z1"))))
+                    .andExpect(status().isBadRequest());
+        }
+        verify(permitService, never()).grant(any(), anyString());
+    }
+
+    @Test
+    void theSwedishFormatStillAppliesToASwedishPlateAndAPlateTooLongForTheCountryIsRejected() throws Exception {
+        // no country: SE, and a Swedish plate has at most 7 characters
+        mvc.perform(post("/api/v1/permits").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"plate\":\"ABCDEFGHI\",\"permitType\":\"resident\",\"zoneId\":\"z1\"}")
+                        .with(user("operator", List.of(), List.of("z1"))))
+                .andExpect(status().isBadRequest());
+        verify(permitService, never()).grant(any(), anyString());
+    }
+
+    @Test
     void operatorCannotGrantForAnotherZoneNorGlobally() throws Exception {
         mvc.perform(post("/api/v1/permits").contentType(MediaType.APPLICATION_JSON).content(BODY)
                         .with(user("operator", List.of(), List.of("z2"))))
@@ -151,7 +206,7 @@ class PermitControllerTest {
     @Test
     void permitReadIsEnoughToReadAndNotToWrite() throws Exception {
         when(permitService.get(zonePermit.getId())).thenReturn(zonePermit);
-        when(permitService.search(any(), any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of(zonePermit)));
+        when(permitService.search(isNull(), any(), any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of(zonePermit)));
         var reader = userWith("operator", List.of("permit:read"), List.of(), List.of("z1"));
 
         mvc.perform(get("/api/v1/permits").with(reader)).andExpect(status().isOk());
@@ -171,7 +226,7 @@ class PermitControllerTest {
         mvc.perform(get("/api/v1/permits/{id}", zonePermit.getId()).with(writer)).andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/permits").contentType(MediaType.APPLICATION_JSON).content(BODY).with(writer)).andExpect(status().isCreated());
         mvc.perform(delete("/api/v1/permits/{id}", zonePermit.getId()).with(writer)).andExpect(status().isNoContent());
-        verify(permitService, never()).search(any(), any(), any(), any(), any());
+        verify(permitService, never()).search(isNull(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -204,24 +259,34 @@ class PermitControllerTest {
 
     @Test
     void operatorListIsRestrictedToOwnZonesAndGlobalPermits() throws Exception {
-        when(permitService.search(isNull(), isNull(), isNull(), any(), any())).thenReturn(new PageImpl<>(List.of(zonePermit, globalPermit)));
+        when(permitService.search(isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(new PageImpl<>(List.of(zonePermit, globalPermit)));
 
         mvc.perform(get("/api/v1/permits").with(user("operator", List.of(), List.of("z1"))))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Total-Count", "2"))
                 .andExpect(jsonPath("$.length()").value(2));
 
-        verify(permitService).search(isNull(), isNull(), isNull(), eq(List.of("z1")), any());
+        verify(permitService).search(isNull(), isNull(), isNull(), isNull(), eq(List.of("z1")), any());
+    }
+
+    @Test
+    void theListCanBeFilteredOnTheCountryOfThePlate() throws Exception {
+        when(permitService.search(eq("NO"), eq("AB12345"), isNull(), isNull(), isNull(), any())).thenReturn(new PageImpl<>(List.of(zonePermit)));
+
+        mvc.perform(get("/api/v1/permits?plate=AB12345&country=NO").with(user("admin", List.of(), List.of())))
+                .andExpect(status().isOk());
+
+        verify(permitService).search(eq("NO"), eq("AB12345"), isNull(), isNull(), isNull(), any());
     }
 
     @Test
     void adminListIsUnrestricted() throws Exception {
-        when(permitService.search(eq("ABC123"), isNull(), isNull(), isNull(), any())).thenReturn(new PageImpl<>(List.of(zonePermit)));
+        when(permitService.search(isNull(), eq("ABC123"), isNull(), isNull(), isNull(), any())).thenReturn(new PageImpl<>(List.of(zonePermit)));
 
         mvc.perform(get("/api/v1/permits?plate=ABC123").with(user("admin", List.of(), List.of())))
                 .andExpect(status().isOk());
 
-        verify(permitService).search(eq("ABC123"), isNull(), isNull(), isNull(), any());
+        verify(permitService).search(isNull(), eq("ABC123"), isNull(), isNull(), isNull(), any());
     }
 
     @Test

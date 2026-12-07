@@ -4,7 +4,9 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.parkview.platform.domain.Place;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
+import com.parkview.platform.security.Plates;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
@@ -15,7 +17,9 @@ import java.util.UUID;
  * occupied spot (an observation, throttled per spot and plate), not only for spots the detector flagged.
  *
  * @param zoneId         zone of the camera, null for a camera without a zone (ADR 0009)
- * @param plate          recognised plate, null when the camera could not read it
+ * @param plate          recognised plate, null when the camera could not read it; normalised, without the country
+ * @param country        registration country of the plate, ISO 3166-1 alpha-2 upper case (ADR 0025 D9): the ANPR value, else the site's country.
+ *                       Optional for a producer that predates it, then the plate counts as {@link Plates#DEFAULT_COUNTRY} ({@link #plateCountry()})
  * @param vehiclePolygon vehicle outline as {@code [[x, y], ...]} in the same coordinate space as the spot polygons: camera
  *                       pixels for a legacy observation, the pixel space of the view's corrected image when {@code viewId} is set
  * @param spotId         spot the camera associated the vehicle with (a hint, the rule service picks the best spot itself)
@@ -30,6 +34,7 @@ public record VehicleDetectedEvent(
         @NotBlank @Size(max = 64) String cameraId,
         @Size(max = 64) String zoneId,
         @Size(max = 32) String plate,
+        @Pattern(regexp = "^[A-Z]{2}$") String country,
         @NotNull @Size(min = 3, max = 500) List<@NotNull @Size(min = 2, max = 2) List<@NotNull Double>> vehiclePolygon,
         UUID spotId,
         String spotNumber,
@@ -41,10 +46,15 @@ public record VehicleDetectedEvent(
         @Size(max = 64) String siteId
 ) {
 
-    /** Same without a site, as published before ADR 0009. */
+    /** Same without a site and without a country, as published before ADR 0009. */
     public VehicleDetectedEvent(String cameraId, String zoneId, String plate, List<List<Double>> vehiclePolygon, UUID spotId,
                                 String spotNumber, double iou, double confidence, long timestamp, String vehicleClass, UUID viewId) {
-        this(cameraId, zoneId, plate, vehiclePolygon, spotId, spotNumber, iou, confidence, timestamp, vehicleClass, viewId, null);
+        this(cameraId, zoneId, plate, null, vehiclePolygon, spotId, spotNumber, iou, confidence, timestamp, vehicleClass, viewId, null);
+    }
+
+    /** The registration country of the plate: the event's, and {@link Plates#DEFAULT_COUNTRY} when it names none (ADR 0025 D9). */
+    public String plateCountry() {
+        return country == null || country.isBlank() ? Plates.DEFAULT_COUNTRY : country;
     }
 
     /** Where the observation was made, as named by the event: blank ids are missing, the site may be missing (then the zone's is used). */

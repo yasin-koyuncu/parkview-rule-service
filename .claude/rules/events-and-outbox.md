@@ -8,7 +8,7 @@ paths:
   - "src/test/java/com/parkview/ruleengine/messaging/**"
   - "src/test/java/com/parkview/ruleengine/RuleServiceFlowTest.java"
   - "src/test/java/com/parkview/ruleengine/service/fine/FineEventPayloadTest.java"
-last-verified: 2026-11-29
+last-verified: 2026-12-06
 ---
 
 # Events and outbox
@@ -19,6 +19,7 @@ last-verified: 2026-11-29
 * `ViolationEvents` and `FineEvents` write each event to `outbox_events` with `OutboxService` (it refuses to run without a transaction). The relay, cleanup and `parkview.outbox.*` come from `parkview-outbox`.
 * The published events and their topic are listed in CLAUDE.md §1. The message id is the outbox row id.
 * Payloads are camelCase JSON with `occurredAt` (the time of the fact; `timestamp` in ms where the catalogue says so). Publishers only add fields; a breaking change needs a new event type. Events carry `siteId?` next to `zoneId?` (ADR 0009). `fine.disputed` and `fine.dispute.decided` never carry the message or the note.
+* Every event with a `plate` carries `country` right after it (ISO 3166-1 alpha-2, upper case; ADR 0025 D9): the producer always sets it, a consumer treats an absent one as `SE` (`Plates.DEFAULT_COUNTRY`; `VehicleDetectedEvent.plateCountry()`, `SessionEndedEvent.plateCountry()`). The consumed records validate `@Pattern("^[A-Z]{2}$")`. `plate` stays the normalised text without a country prefix.
 * A changed payload changes three things together: the record in `dto/event`, `../parkview-e2e/contracts/events.json`, and section 4.1 of `platform-standards.md`. `FineEventPayloadTest` pins the fine payloads; the e2e `test_contracts.py` validates what is really published.
 
 ## Consuming

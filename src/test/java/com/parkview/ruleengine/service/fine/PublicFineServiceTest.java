@@ -67,7 +67,7 @@ class PublicFineServiceTest {
     @Test
     void theRightPlateGetsTheFineHoweverItIsTyped() {
         for (String typed : new String[] {"ABC123", "abc123", "abc 123", "ABC-123", " a b c - 1 2 3 "}) {
-            PublicFineResponse r = service.lookup(FINE_ID, typed, "203.0.113.7");
+            PublicFineResponse r = service.lookup(FINE_ID, "SE", typed, "203.0.113.7");
 
             assertThat(r.fineId()).isEqualTo(FINE_ID);
             assertThat(r.status()).isEqualTo("unpaid");
@@ -79,11 +79,11 @@ class PublicFineServiceTest {
     @Test
     void theStatusFollowsTheFine() {
         ReflectionTestUtils.setField(fine, "paid", true);
-        assertThat(service.lookup(FINE_ID, "ABC123", null).status()).isEqualTo("paid");
+        assertThat(service.lookup(FINE_ID, "SE", "ABC123", null).status()).isEqualTo("paid");
 
         ReflectionTestUtils.setField(fine, "paid", false);
         ReflectionTestUtils.setField(fine, "voidedAt", NOW);
-        assertThat(service.lookup(FINE_ID, "ABC123", null).status()).isEqualTo("voided");
+        assertThat(service.lookup(FINE_ID, "SE", "ABC123", null).status()).isEqualTo("voided");
     }
 
     @Test
@@ -91,8 +91,8 @@ class PublicFineServiceTest {
         UUID unknown = UUID.fromString("99999999-2222-3333-4444-555555555555");
         when(fines.findById(unknown)).thenReturn(Optional.empty());
 
-        Throwable wrongPlate = org.assertj.core.api.Assertions.catchThrowable(() -> service.lookup(FINE_ID, "XYZ999", null));
-        Throwable unknownNumber = org.assertj.core.api.Assertions.catchThrowable(() -> service.lookup(unknown, "ABC123", null));
+        Throwable wrongPlate = org.assertj.core.api.Assertions.catchThrowable(() -> service.lookup(FINE_ID, "SE", "XYZ999", null));
+        Throwable unknownNumber = org.assertj.core.api.Assertions.catchThrowable(() -> service.lookup(unknown, "SE", "ABC123", null));
 
         assertThat(wrongPlate).isInstanceOf(ResourceNotFoundException.class);
         assertThat(unknownNumber).isInstanceOf(ResourceNotFoundException.class);
@@ -101,8 +101,37 @@ class PublicFineServiceTest {
     }
 
     @Test
+    void theSamePlateTextOfAnotherCountryIsAWrongPlateAndTheSameAnswer() {
+        // the fine is for the Swedish ABC123: the same text as a Norwegian plate does not open it (ADR 0025 D9)
+        Throwable otherCountry = org.assertj.core.api.Assertions.catchThrowable(() -> service.lookup(FINE_ID, "NO", "ABC123", null));
+        UUID unknown = UUID.fromString("99999999-2222-3333-4444-555555555555");
+        when(fines.findById(unknown)).thenReturn(Optional.empty());
+        Throwable unknownNumber = org.assertj.core.api.Assertions.catchThrowable(() -> service.lookup(unknown, "SE", "ABC123", null));
+
+        assertThat(otherCountry).isInstanceOf(ResourceNotFoundException.class);
+        assertThat(((ResourceNotFoundException) otherCountry).code()).isEqualTo(((ResourceNotFoundException) unknownNumber).code());
+        verify(evidence, never()).explain(any());
+    }
+
+    @Test
+    void aForeignFineIsOpenedByItsOwnCountryAndPlate() {
+        Violation violation = Violation.open(UUID.randomUUID(), "z1", "z1", "AB12345", "NO", null, ViolationType.OVERSTAY,
+                NOW.minusSeconds(3600), NOW.minusSeconds(3300), "The stay limit is 60 minutes.", null);
+        ReflectionTestUtils.setField(violation, "id", UUID.randomUUID());
+        Fine norwegian = Fine.issue(violation, new BigDecimal("450"), "SEK", null, NOW.minusSeconds(3000));
+        UUID id = UUID.fromString("66666666-2222-3333-4444-555555555555");
+        ReflectionTestUtils.setField(norwegian, "id", id);
+        when(fines.findById(id)).thenReturn(Optional.of(norwegian));
+        when(evidence.explain(norwegian)).thenReturn(new FineExplanation(norwegian, null, "Storgatan 1", "Storgatan 1", null));
+
+        assertThat(service.lookup(id, "NO", "ab 123-45", null).fineId()).isEqualTo(id);
+        assertThatThrownBy(() -> service.lookup(id, "SE", "AB12345", null)).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.lookup(id, null, "AB12345", null)).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
     void everyOutcomeIsRecordedWithoutThePlateAndWithAKeyedAddressHashAtMost() {
-        service.lookup(FINE_ID, "ABC123", "203.0.113.7");
+        service.lookup(FINE_ID, "SE", "ABC123", "203.0.113.7");
 
         PublicFineLookup row = recorded();
         assertThat(row.getFineId()).isEqualTo(FINE_ID);
@@ -116,7 +145,7 @@ class PublicFineServiceTest {
         UUID unknown = UUID.randomUUID();
         when(fines.findById(unknown)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.lookup(unknown, "ABC123", null)).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.lookup(unknown, "SE", "ABC123", null)).isInstanceOf(ResourceNotFoundException.class);
 
         ArgumentCaptor<PublicFineLookup> captor = ArgumentCaptor.forClass(PublicFineLookup.class);
         verify(lookups).save(captor.capture());
@@ -132,8 +161,8 @@ class PublicFineServiceTest {
         when(lookups.failuresSince(any(), any())).thenReturn(failures);
         when(fines.findById(unknown)).thenReturn(Optional.empty());
 
-        Throwable existing = org.assertj.core.api.Assertions.catchThrowable(() -> service.lookup(FINE_ID, "ABC123", null));
-        Throwable missing = org.assertj.core.api.Assertions.catchThrowable(() -> service.lookup(unknown, "ABC123", null));
+        Throwable existing = org.assertj.core.api.Assertions.catchThrowable(() -> service.lookup(FINE_ID, "SE", "ABC123", null));
+        Throwable missing = org.assertj.core.api.Assertions.catchThrowable(() -> service.lookup(unknown, "SE", "ABC123", null));
 
         assertThat(existing).isInstanceOf(TooManyRequestsException.class);
         assertThat(missing).isInstanceOf(TooManyRequestsException.class);
@@ -147,12 +176,12 @@ class PublicFineServiceTest {
     void fourWrongPlatesDoNotLockYet() {
         when(lookups.failuresSince(any(), any())).thenReturn(List.of(NOW.minusSeconds(60), NOW.minusSeconds(50), NOW.minusSeconds(40), NOW.minusSeconds(30)));
 
-        assertThat(service.lookup(FINE_ID, "ABC123", null).fineId()).isEqualTo(FINE_ID);
+        assertThat(service.lookup(FINE_ID, "SE", "ABC123", null).fineId()).isEqualTo(FINE_ID);
     }
 
     @Test
     void theWindowOfTheCountIsTheConfiguredOne() {
-        service.lookup(FINE_ID, "ABC123", null);
+        service.lookup(FINE_ID, "SE", "ABC123", null);
 
         verify(lookups).failuresSince(FINE_ID, NOW.minus(Duration.ofMinutes(15)));
     }
@@ -162,8 +191,8 @@ class PublicFineServiceTest {
         PublicLookupProperties salted = new PublicLookupProperties(5, Duration.ofMinutes(15), Duration.ofDays(30), "secret", "0 35 3 * * *", 1000);
         PublicFineService withKey = new PublicFineService(fines, evidence, lookups, salted, Clock.fixed(NOW, ZoneOffset.UTC));
 
-        service.lookup(FINE_ID, "ABC123", "203.0.113.7");
-        withKey.lookup(FINE_ID, "ABC123", "203.0.113.7");
+        service.lookup(FINE_ID, "SE", "ABC123", "203.0.113.7");
+        withKey.lookup(FINE_ID, "SE", "ABC123", "203.0.113.7");
 
         ArgumentCaptor<PublicFineLookup> captor = ArgumentCaptor.forClass(PublicFineLookup.class);
         verify(lookups, org.mockito.Mockito.times(2)).save(captor.capture());

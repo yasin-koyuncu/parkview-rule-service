@@ -20,7 +20,7 @@ public final class EvidenceMapper {
         if (e == null) {
             return new EvidenceResponse.NotRecorded(false, fineId);
         }
-        return new EvidenceResponse.Recorded(true, e.getFineId(), e.getPlate(), e.getZoneId(), e.getZoneAddress(), e.getSiteId(),
+        return new EvidenceResponse.Recorded(true, e.getFineId(), e.getPlate(), e.getCountry(), e.getZoneId(), e.getZoneAddress(), e.getSiteId(),
                 e.getSiteAddress(), e.getSpotId(),
                 e.getSpotNumber(), e.getViolationType(), e.getRuleSummary(), e.getGraceMinutes(), e.getViolationDetectedAt(),
                 e.getGraceExpiredAt(), e.getIssuedAt(), e.getMinConfidence(), e.getDecisionBasis(), e.getDetectionIds(),

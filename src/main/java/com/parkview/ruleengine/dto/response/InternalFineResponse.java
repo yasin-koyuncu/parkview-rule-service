@@ -9,6 +9,7 @@ import java.util.UUID;
 public record InternalFineResponse(
         UUID id,
         String plate,
+        @Schema(description = "Registration country of the plate, ISO 3166-1 alpha-2 upper case (ADR 0025 D9)", example = "SE") String country,
         UUID userId,
         @Schema(description = "Null for a fine at a spot without a zone") String zoneId,
         @Schema(description = "The site of the fine, always set; payment-service lets an operator pay a fine only at one of their sites") String siteId,

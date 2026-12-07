@@ -34,7 +34,7 @@ class ViolationEvents {
     void created(Violation violation, ParkingSpot spot, String cameraId, int graceMinutes, Instant at) {
         String zoneAddress = spot.zoneId() == null ? null : zones.addressOf(spot.zoneId()).orElse(null);
         outbox.enqueue(AGGREGATE_VIOLATION, violation.getId(), RuleEvents.VIOLATION_TOPIC,
-                RuleEvents.VIOLATION_CREATED, new ViolationCreatedEvent(violation.getId(), violation.getPlate(), spot.zoneId(),
+                RuleEvents.VIOLATION_CREATED, new ViolationCreatedEvent(violation.getId(), violation.getPlate(), violation.getCountry(), spot.zoneId(),
                         zoneAddress, spot.siteId(), sites.addressOf(spot.siteId()).orElse(null), cameraId, violation.getUserId(),
                         spot.id(), spot.spotNumber(), violation.getViolationType(), graceMinutes, at.toEpochMilli(),
                         violation.getSessionId()));
@@ -43,6 +43,6 @@ class ViolationEvents {
     void resolved(Violation violation, ResolutionReason reason, Instant at) {
         outbox.enqueue(AGGREGATE_VIOLATION, violation.getId(), RuleEvents.VIOLATION_TOPIC,
                 RuleEvents.VIOLATION_RESOLVED, new ViolationResolvedEvent(violation.getId(),
-                        violation.getPlate(), violation.getZoneId(), violation.getSiteId(), reason, at));
+                        violation.getPlate(), violation.getCountry(), violation.getZoneId(), violation.getSiteId(), reason, at));
     }
 }

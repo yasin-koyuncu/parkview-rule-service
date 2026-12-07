@@ -34,11 +34,11 @@ class FineQueryServiceTest extends FineServiceTestBase {
         Pageable page = PageRequest.of(1, 50);
         Page<Fine> visible = new PageImpl<>(List.of());
         Page<Fine> everything = new PageImpl<>(List.of());
-        when(fines.findByPlateAndVoidedAtIsNull("ABC123", page)).thenReturn(visible);
-        when(fines.findByPlate("ABC123", page)).thenReturn(everything);
+        when(fines.findByCountryAndPlateAndVoidedAtIsNull("SE", "ABC123", page)).thenReturn(visible);
+        when(fines.findByCountryAndPlate("SE", "ABC123", page)).thenReturn(everything);
 
-        assertThat(service.byPlate("ABC123", false, page)).isSameAs(visible);
-        assertThat(service.byPlate("ABC123", true, page)).isSameAs(everything);
+        assertThat(service.byPlate("SE", "ABC123", false, page)).isSameAs(visible);
+        assertThat(service.byPlate("SE", "ABC123", true, page)).isSameAs(everything);
     }
 
     @Test

@@ -295,7 +295,73 @@ class ViolationRepositoryTest {
         Violation loaded = violations.findById(v.getId()).orElseThrow();
         assertThat(loaded.getFineId()).isNotNull();
         assertThat(loaded.getFineIssuedAt()).isEqualTo(NOW);
-        assertThat(violations.findActive("ONCE11", spot, ViolationType.WRONG_PERMIT)).isEmpty();
+        assertThat(violations.findActive("SE", "ONCE11", spot, ViolationType.WRONG_PERMIT)).isEmpty();
+    }
+
+    private Violation openIn(String country, String plate) {
+        return violations.saveAndFlush(Violation.open(spot, "z1", "z1", plate, country, null, ViolationType.WRONG_PERMIT,
+                NOW.minusSeconds(600), NOW.minusSeconds(60), null, null));
+    }
+
+    @Test
+    void theSameTextInTwoCountriesIsTwoOpenViolationsInTheSameSpot() {
+        Violation swedish = openIn("SE", "AB1234");
+        Violation norwegian = openIn("NO", "AB1234");
+
+        assertThat(swedish.getCountry()).isEqualTo("SE");
+        assertThat(norwegian.getCountry()).isEqualTo("NO");
+        assertThat(violations.findActive("SE", "AB1234", spot, ViolationType.WRONG_PERMIT)).map(Violation::getId).contains(swedish.getId());
+        assertThat(violations.findActive("NO", "AB1234", spot, ViolationType.WRONG_PERMIT)).map(Violation::getId).contains(norwegian.getId());
+        assertThat(violations.findActive("DK", "AB1234", spot, ViolationType.WRONG_PERMIT)).isEmpty();
+        assertThat(violations.findByCountryAndPlate("NO", "AB1234", PageRequest.of(0, 10)).getContent())
+                .extracting(Violation::getId).containsExactly(norwegian.getId());
+        assertThat(violations.findActiveByPlateAndZone("SE", "AB1234", "z1")).extracting(Violation::getId).containsExactly(swedish.getId());
+    }
+
+    @Test
+    void aSecondOpenViolationOfThePlateOfTheSameCountryInTheSameSpotIsRefused() {
+        openIn("NO", "AB1234");
+
+        assertThatThrownBy(() -> openIn("NO", "AB1234"))
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("spot_violations_open_uq");
+    }
+
+    @Test
+    void aFineCarriesTheCountryOfItsViolationAndTheSameTextInTwoCountriesIsTwoFines() {
+        Violation swedish = openIn("SE", "AB1234");
+        Violation norwegian = openIn("NO", "AB1234");
+
+        Fine swedishFine = tx.execute(s -> fines.save(Fine.issue(swedish, new BigDecimal("700"), "SEK", null, NOW)));
+        Fine norwegianFine = tx.execute(s -> fines.save(Fine.issue(norwegian, new BigDecimal("700"), "SEK", null, NOW)));
+
+        assertThat(jdbc.queryForObject("select country from fines where id = ?", String.class, swedishFine.getId())).isEqualTo("SE");
+        assertThat(jdbc.queryForObject("select country from fines where id = ?", String.class, norwegianFine.getId())).isEqualTo("NO");
+        assertThat(fines.findByCountryAndPlate("NO", "AB1234", PageRequest.of(0, 10)).getContent())
+                .extracting(Fine::getId).containsExactly(norwegianFine.getId());
+        assertThat(fines.findByCountryAndPlate("SE", "AB1234", PageRequest.of(0, 10)).getContent())
+                .extracting(Fine::getId).containsExactly(swedishFine.getId());
+    }
+
+    @Test
+    void aCountryThatIsNotTwoUpperCaseLettersIsRefusedByTheDatabase() {
+        for (String bad : List.of("no", "NOR", "N", "1A", "")) {
+            assertThatThrownBy(() -> jdbc.update(
+                    "insert into fines (id, plate, country, site_id, zone_id, reason, amount, currency) values (?, 'ABC123', ?, 'z1', 'z1', 'overstay', 450, 'SEK')",
+                    UUID.randomUUID(), bad))
+                    .as("country '%s'", bad)
+                    .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("fines_country_check");
+        }
+        assertThatThrownBy(() -> jdbc.update(
+                "insert into fines (id, plate, country, site_id, zone_id, reason, amount, currency) values (?, 'ABC123', null, 'z1', 'z1', 'overstay', 450, 'SEK')",
+                UUID.randomUUID())).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aRowWrittenWithoutACountryIsSwedish() {
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into fines (id, plate, site_id, zone_id, reason, amount, currency) values (?, 'ABC123', 'z1', 'z1', 'overstay', 450, 'SEK')", id);
+
+        assertThat(jdbc.queryForObject("select country from fines where id = ?", String.class, id)).isEqualTo("SE");
     }
 
     @Test
@@ -321,9 +387,9 @@ class ViolationRepositoryTest {
         jdbc.update("update spot_violations set last_seen_at = ? where id = ?",
                 java.sql.Timestamp.from(NOW.minus(Duration.ofHours(1))), old.getId());
 
-        assertThat(violations.findRecentlyFinedIds("FRESH1", spot, ViolationType.WRONG_PERMIT,
+        assertThat(violations.findRecentlyFinedIds("SE", "FRESH1", spot, ViolationType.WRONG_PERMIT,
                 SEEN_SINCE.minus(Duration.ofDays(3650)), PageRequest.of(0, 1))).containsExactly(recent.getId());
-        assertThat(violations.findRecentlyFinedIds("OLD111", spot, ViolationType.WRONG_PERMIT,
+        assertThat(violations.findRecentlyFinedIds("SE", "OLD111", spot, ViolationType.WRONG_PERMIT,
                 SEEN_SINCE, PageRequest.of(0, 1))).isEmpty();
     }
 
@@ -341,7 +407,7 @@ class ViolationRepositoryTest {
         assertThat(zonePage.getContent()).hasSize(2);
         assertThat(zonePage.getContent().get(0).getId()).isEqualTo(newest.getId());
 
-        var platePage = violations.findByPlate("PAGE01", PageRequest.of(0, 10, newestFirst));
+        var platePage = violations.findByCountryAndPlate("SE", "PAGE01", PageRequest.of(0, 10, newestFirst));
         assertThat(platePage.getTotalElements()).isEqualTo(2);
         assertThat(platePage.getContent().get(0).getId()).isEqualTo(newest.getId());
     }
@@ -361,7 +427,7 @@ class ViolationRepositoryTest {
         Violation mine = open("ZONE01", spot, ViolationType.WRONG_PERMIT, NOW, NOW.plusSeconds(600));
         violations.saveAndFlush(Violation.open(UUID.randomUUID(), "z2", "z2", "ZONE01", null, ViolationType.WRONG_PERMIT, NOW, NOW.plusSeconds(600)));
 
-        assertThat(violations.findActiveByPlateAndZone("ZONE01", "z1")).extracting(Violation::getId).containsExactly(mine.getId());
+        assertThat(violations.findActiveByPlateAndZone("SE", "ZONE01", "z1")).extracting(Violation::getId).containsExactly(mine.getId());
     }
 
 
@@ -392,10 +458,10 @@ class ViolationRepositoryTest {
         violations.saveAndFlush(Violation.open(UUID.randomUUID(), "z3", "z3", "SCOPE1", null, ViolationType.OVERSTAY, NOW, NOW.plusSeconds(600)));
         Sort newestFirst = Sort.by(Sort.Direction.DESC, "detectedAt");
 
-        assertThat(violations.findByPlateAndZoneIdIn("SCOPE1", List.of("z1"), PageRequest.of(0, 10, newestFirst)).getContent())
+        assertThat(violations.findByCountryAndPlateAndZoneIdIn("SE", "SCOPE1", List.of("z1"), PageRequest.of(0, 10, newestFirst)).getContent())
                 .extracting(Violation::getId).containsExactly(mine.getId());
-        assertThat(violations.findByPlateAndZoneIdIn("SCOPE1", List.of("z4"), PageRequest.of(0, 10, newestFirst)).getContent()).isEmpty();
-        assertThat(violations.findByPlateAndZoneIdIn("SCOPE1", List.of("z1", "z2"), PageRequest.of(0, 10, newestFirst)).getTotalElements())
+        assertThat(violations.findByCountryAndPlateAndZoneIdIn("SE", "SCOPE1", List.of("z4"), PageRequest.of(0, 10, newestFirst)).getContent()).isEmpty();
+        assertThat(violations.findByCountryAndPlateAndZoneIdIn("SE", "SCOPE1", List.of("z1", "z2"), PageRequest.of(0, 10, newestFirst)).getTotalElements())
                 .isEqualTo(2);
     }
 }

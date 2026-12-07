@@ -63,8 +63,10 @@ public class ViolationEvaluator {
         metrics.observationEvaluated();
         ParkingSpot spot = observation.spot();
         List<ZoneRule> rules = ruleSource.rulesOf(spot.place());
+        // the registry is asked with the country of the PLATE, not of the zone: a Norwegian car in a Swedish zone is looked up in Norway
+        // (ADR 0025 D9); the zone's country only selects the holiday calendar in the resolver. The lookup is an enrichment, never a condition (D10).
         VehicleContext vehicle = new VehicleContext(observation.plate(), observation.detectedClass(),
-                observation.zone().country(), vehicles, properties.vehicleLookupEnabled());
+                observation.plateCountry(), vehicles, properties.vehicleLookupEnabled());
         RuleOutcome outcome = ruleResolver.resolve(rules, observation.zone(), observation.at(), vehicle);
 
         if (spot.isNoParking() || outcome.noParking() || !observation.zone().allowsParking()) {
@@ -99,7 +101,7 @@ public class ViolationEvaluator {
             log.debug("Spot {} requires permit {} but the plate is unknown: cannot decide", observation.spot().id(), required);
             return false;
         }
-        return !permits.holdsAll(observation.plate(), observation.spot().place(), required, observation.at());
+        return !permits.holdsAll(observation.plateCountry(), observation.plate(), observation.spot().place(), required, observation.at());
     }
 
     private static void addRequired(Set<String> required, String permitType) {
@@ -117,7 +119,7 @@ public class ViolationEvaluator {
             log.debug("Spot {} has a stay limit but the plate is unknown: cannot decide", observation.spot().id());
             return false;
         }
-        Optional<Instant> started = sessions.startOfActiveSession(observation.plate(), observation.spot().place());
+        Optional<Instant> started = sessions.startOfActiveSession(observation.plateCountry(), observation.plate(), observation.spot().place());
         if (started.isEmpty()) {
             log.debug("No active session for {} at site {} zone {}: cannot decide overstay",
                     Plates.mask(observation.plate()), observation.spot().siteId(), observation.spot().zoneId());

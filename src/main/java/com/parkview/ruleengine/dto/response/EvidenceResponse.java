@@ -21,6 +21,7 @@ public sealed interface EvidenceResponse {
             boolean recorded,
             UUID fineId,
             String plate,
+            @Schema(description = "Registration country of the plate, ISO 3166-1 alpha-2 upper case (ADR 0025 D9)", example = "SE") String country,
             @Schema(description = "Null for a fine at a spot without a zone") String zoneId,
             String zoneAddress,
             String siteId,

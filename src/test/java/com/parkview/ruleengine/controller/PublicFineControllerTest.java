@@ -64,7 +64,7 @@ class PublicFineControllerTest {
 
     @Test
     void withoutAnyTokenTheRightPlateGetsTheFineAndTheBrowserIsToldToForgetIt() throws Exception {
-        when(publicFines.lookup(eq(FINE_ID), eq("abc 123"), any())).thenReturn(answer());
+        when(publicFines.lookup(eq(FINE_ID), eq("SE"), eq("abc 123"), any())).thenReturn(answer());
 
         lookup("{\"plate\":\"abc 123\"}")
                 .andExpect(status().isOk())
@@ -81,7 +81,7 @@ class PublicFineControllerTest {
 
     @Test
     void theAnswerHasNoPicturesNoDetectionIdsNoPlateNoKeeperAndNoInternalIds() throws Exception {
-        when(publicFines.lookup(eq(FINE_ID), any(), any())).thenReturn(answer());
+        when(publicFines.lookup(eq(FINE_ID), any(), any(), any())).thenReturn(answer());
 
         String json = lookup("{\"plate\":\"ABC123\"}").andReturn().getResponse().getContentAsString();
 
@@ -91,7 +91,7 @@ class PublicFineControllerTest {
 
     @Test
     void anUnknownFineAndAWrongPlateGiveTheSameProblem() throws Exception {
-        when(publicFines.lookup(eq(FINE_ID), eq("WRONG1"), any())).thenThrow(new ResourceNotFoundException("Fine", FINE_ID));
+        when(publicFines.lookup(eq(FINE_ID), eq("SE"), eq("WRONG1"), any())).thenThrow(new ResourceNotFoundException("Fine", FINE_ID));
 
         lookup("{\"plate\":\"WRONG1\"}")
                 .andExpect(status().isNotFound())
@@ -101,7 +101,7 @@ class PublicFineControllerTest {
 
     @Test
     void aLockedFineNumberAnswers429WithRetryAfter() throws Exception {
-        when(publicFines.lookup(eq(FINE_ID), any(), any())).thenThrow(
+        when(publicFines.lookup(eq(FINE_ID), any(), any(), any())).thenThrow(
                 TooManyRequestsException.coded("publicLookup.locked", "Too many attempts for this fine. Try again later.", Duration.ofSeconds(600)));
 
         lookup("{\"plate\":\"ABC123\"}")
@@ -127,12 +127,12 @@ class PublicFineControllerTest {
 
     @Test
     void theAddressOfTheCallerIsTheFirstOneOfXForwardedFor() throws Exception {
-        when(publicFines.lookup(eq(FINE_ID), any(), any())).thenReturn(answer());
+        when(publicFines.lookup(eq(FINE_ID), any(), any(), any())).thenReturn(answer());
 
         mvc.perform(post(PATH, FINE_ID).header("X-Forwarded-For", "203.0.113.7, 10.0.0.1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"plate\":\"ABC123\"}")).andExpect(status().isOk());
 
-        verify(publicFines).lookup(FINE_ID, "ABC123", "203.0.113.7");
+        verify(publicFines).lookup(FINE_ID, "SE", "ABC123", "203.0.113.7");
     }
 
     @Test

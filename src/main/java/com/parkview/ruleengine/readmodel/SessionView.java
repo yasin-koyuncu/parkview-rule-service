@@ -32,6 +32,10 @@ public class SessionView {
     @Column(name = "plate")
     private String plate;
 
+    /** The registration country of the plate, the last column of the view (ADR 0025 D9). */
+    @Column(name = "country")
+    private String country;
+
     @Column(name = "site_id")
     private String siteId;
 

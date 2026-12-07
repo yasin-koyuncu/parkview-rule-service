@@ -11,7 +11,8 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public interface PlateOwnerViewRepository extends Repository<PlateOwnerView, UUID> {
 
-    Optional<PlateOwnerView> findFirstByPlate(String plate);
+    /** The registration of the plate in the country; (country, plate) is unique in the view, the first is the only one. */
+    Optional<PlateOwnerView> findFirstByCountryAndPlate(String country, String plate);
 
     List<PlateOwnerView> findByUserId(UUID userId);
 }

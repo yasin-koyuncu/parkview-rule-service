@@ -62,7 +62,7 @@ class FineEvidenceServiceTest {
         ReflectionTestUtils.setField(fine, "id", UUID.randomUUID());
         when(zones.addressOf(TestFixtures.ZONE)).thenReturn(Optional.of("Storgatan 1"));
         when(spots.spotNumberOf(spot.id())).thenReturn(Optional.of("A1"));
-        when(detections.involvedIn(any(), any(), any(), any(), anyInt())).thenReturn(List.of());
+        when(detections.involvedIn(any(), any(), any(), any(), any(), anyInt())).thenReturn(List.of());
         when(evidence.save(any(FineEvidence.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -99,7 +99,7 @@ class FineEvidenceServiceTest {
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
         UUID typedIn = UUID.randomUUID();
-        when(detections.involvedIn(eq(TestFixtures.PLATE), eq(TestFixtures.ZONE), any(), any(), anyInt())).thenReturn(List.of(
+        when(detections.involvedIn(eq("SE"), eq(TestFixtures.PLATE), eq(TestFixtures.ZONE), any(), any(), anyInt())).thenReturn(List.of(
                 new Detection(second, "snapshots/cam-1/b.jpg", new BigDecimal("0.91"), ISSUED.minusSeconds(60)),
                 new Detection(typedIn, null, null, ISSUED.minusSeconds(120)),
                 new Detection(first, "snapshots/cam-1/a.jpg", new BigDecimal("0.8700"), ISSUED.minusSeconds(180))));
@@ -117,10 +117,28 @@ class FineEvidenceServiceTest {
 
         ArgumentCaptor<Instant> from = ArgumentCaptor.forClass(Instant.class);
         ArgumentCaptor<Instant> to = ArgumentCaptor.forClass(Instant.class);
-        verify(detections).involvedIn(eq(TestFixtures.PLATE), eq(TestFixtures.ZONE), from.capture(), to.capture(),
+        verify(detections).involvedIn(eq("SE"), eq(TestFixtures.PLATE), eq(TestFixtures.ZONE), from.capture(), to.capture(),
                 eq(FineEvidenceService.MAX_DETECTIONS));
         assertThat(from.getValue()).isEqualTo(DETECTED.minus(FineEvidenceService.LOOKBACK));
         assertThat(to.getValue()).isEqualTo(ISSUED);
+    }
+
+    @Test
+    void theEvidenceOfAForeignFineIsLookedUpInTheCountryOfItsPlate() {
+        Violation norwegian = Violation.open(spot.id(), TestFixtures.ZONE, TestFixtures.ZONE, TestFixtures.PLATE, "NO", null,
+                ViolationType.WRONG_PERMIT, DETECTED, DETECTED.plus(Duration.ofMinutes(10)), "No valid permit.", null);
+        ReflectionTestUtils.setField(norwegian, "id", UUID.randomUUID());
+        Fine norwegianFine = Fine.issue(norwegian, new BigDecimal("700"), "SEK", null, ISSUED);
+        ReflectionTestUtils.setField(norwegianFine, "id", UUID.randomUUID());
+        UUID norwegianDetection = UUID.randomUUID();
+        when(detections.involvedIn(eq("NO"), eq(TestFixtures.PLATE), eq(TestFixtures.ZONE), any(), any(), anyInt())).thenReturn(List.of(
+                new Detection(norwegianDetection, "snapshots/cam-1/no.jpg", new BigDecimal("0.9"), ISSUED.minusSeconds(60))));
+
+        FineEvidence e = service.record(norwegianFine, norwegian);
+
+        assertThat(e.getCountry()).isEqualTo("NO");
+        assertThat(e.getDetectionIds()).containsExactly(norwegianDetection.toString());
+        verify(detections, org.mockito.Mockito.never()).involvedIn(eq("SE"), any(), any(), any(), any(), anyInt());
     }
 
     @Test

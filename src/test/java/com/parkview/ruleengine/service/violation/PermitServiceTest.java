@@ -56,6 +56,21 @@ class PermitServiceTest {
     }
 
     @Test
+    void aPermitWithoutACountryIsForASwedishPlate() {
+        PlatePermit permit = service.grant(new CreatePermitRequest("ABC123", "resident", null, null, null), "user-1");
+
+        assertThat(permit.getCountry()).isEqualTo("SE");
+    }
+
+    @Test
+    void aPermitIsGrantedToThePlateOfItsCountry() {
+        PlatePermit permit = service.grant(new CreatePermitRequest("ab 12345", "resident", null, null, null, null, "no"), "user-1");
+
+        assertThat(permit.getCountry()).isEqualTo("NO");
+        assertThat(permit.getPlate()).isEqualTo("AB12345");
+    }
+
+    @Test
     void blankZoneMeansAGlobalPermit() {
         PlatePermit permit = service.grant(new CreatePermitRequest("ABC123", "resident", "  ", null, null), "user-1");
 
@@ -96,16 +111,65 @@ class PermitServiceTest {
 
     @Test
     void holdsAllDelegatesToTheRepositoryWithLowerCaseDistinctTypes() {
-        when(repository.countHeldTypes("ABC123", Set.of("resident", "loading"), "zone-1", "zone-1", NOW)).thenReturn(2L);
-        when(repository.countHeldTypes("ABC123", Set.of("resident", "loading"), "zone-2", "zone-2", NOW)).thenReturn(1L);
+        when(repository.countHeldTypes("SE", "ABC123", Set.of("resident", "loading"), "zone-1", "zone-1", NOW)).thenReturn(2L);
+        when(repository.countHeldTypes("SE", "ABC123", Set.of("resident", "loading"), "zone-2", "zone-2", NOW)).thenReturn(1L);
 
-        assertThat(service.holdsAll("ABC123", Place.of("zone-1", "zone-1"), List.of("Resident", "LOADING", "resident"), NOW)).isTrue();
-        assertThat(service.holdsAll("ABC123", Place.of("zone-2", "zone-2"), List.of("Resident", "LOADING", "resident"), NOW)).isFalse();
+        assertThat(service.holdsAll("SE", "ABC123", Place.of("zone-1", "zone-1"), List.of("Resident", "LOADING", "resident"), NOW)).isTrue();
+        assertThat(service.holdsAll("SE", "ABC123", Place.of("zone-2", "zone-2"), List.of("Resident", "LOADING", "resident"), NOW)).isFalse();
+    }
+
+    @Test
+    void holdsAllAsksForThePermitsOfThePlateOfThatCountryOnly() {
+        when(repository.countHeldTypes("SE", "ABC123", Set.of("resident"), "zone-1", "zone-1", NOW)).thenReturn(1L);
+        when(repository.countHeldTypes("NO", "ABC123", Set.of("resident"), "zone-1", "zone-1", NOW)).thenReturn(0L);
+        when(repository.countHeldTypesAtSite("NO", "ABC123", Set.of("resident"), "site-1", NOW)).thenReturn(1L);
+
+        Place zone = Place.of("zone-1", "zone-1");
+        assertThat(service.holdsAll("SE", "ABC123", zone, List.of("resident"), NOW)).isTrue();
+        assertThat(service.holdsAll("NO", "ABC123", zone, List.of("resident"), NOW)).isFalse();
+        assertThat(service.holdsAll("NO", "ABC123", Place.of("site-1", null), List.of("resident"), NOW)).isTrue();
+    }
+
+    /** The values the search compares {@code country} with: runs the captured specification against a recording criteria builder. */
+    @SuppressWarnings("unchecked")
+    private List<Object> countryValuesOf(String country, String plate) {
+        service.search(country, plate, null, null, null, org.springframework.data.domain.Pageable.unpaged());
+        org.mockito.ArgumentCaptor<org.springframework.data.jpa.domain.Specification<PlatePermit>> spec =
+                org.mockito.ArgumentCaptor.forClass(org.springframework.data.jpa.domain.Specification.class);
+        verify(repository).findAll(spec.capture(), any(org.springframework.data.domain.Pageable.class));
+        jakarta.persistence.criteria.Root<PlatePermit> root = mock(jakarta.persistence.criteria.Root.class);
+        jakarta.persistence.criteria.CriteriaBuilder cb = mock(jakarta.persistence.criteria.CriteriaBuilder.class);
+        jakarta.persistence.criteria.Path<Object> countryPath = mock(jakarta.persistence.criteria.Path.class);
+        when(root.get("country")).thenReturn(countryPath);
+        spec.getValue().toPredicate(root, mock(jakarta.persistence.criteria.CriteriaQuery.class), cb);
+        org.mockito.ArgumentCaptor<Object> values = org.mockito.ArgumentCaptor.forClass(Object.class);
+        verify(cb, org.mockito.Mockito.atLeast(0)).equal(org.mockito.ArgumentMatchers.eq(countryPath), values.capture());
+        return values.getAllValues();
+    }
+
+    @Test
+    void searchByPlateFiltersOnItsCountryAndDefaultsToSE() {
+        assertThat(countryValuesOf(null, "abc-123")).containsExactly("SE");
+    }
+
+    @Test
+    void searchByPlateAndCountryFiltersOnThatCountry() {
+        assertThat(countryValuesOf("no", "abc-123")).containsExactly("NO");
+    }
+
+    @Test
+    void searchWithoutAPlateAndWithoutACountryIsNotRestrictedToACountry() {
+        assertThat(countryValuesOf(null, null)).isEmpty();
+    }
+
+    @Test
+    void searchWithoutAPlateButWithACountryListsThePermitsOfThatCountry() {
+        assertThat(countryValuesOf("NO", null)).containsExactly("NO");
     }
 
     @Test
     void holdsAllOfNothingIsTrueWithoutAQuery() {
-        assertThat(service.holdsAll("ABC123", Place.of("zone-1", "zone-1"), List.of(), NOW)).isTrue();
+        assertThat(service.holdsAll("SE", "ABC123", Place.of("zone-1", "zone-1"), List.of(), NOW)).isTrue();
         verifyNoInteractions(repository);
     }
 }
