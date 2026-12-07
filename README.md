@@ -35,7 +35,9 @@ rule-service --GET /internal/v1/vehicles/{plate}?country=--> lookup-service   (o
 
 Flow for one observation (`DetectionService`):
 
-1. No plate: ignored (a violation cannot be attributed).
+1. No plate: ignored (a violation cannot be attributed). The plate is its text and its registration country (`country`, ISO 3166-1 alpha-2, ADR 0025 D9):
+   an event without `country` is a Swedish plate (`SE`), and from here on every lookup, de-duplication and fine of the plate is by (country, plate): `ABC123` of `SE`
+   and `ABC123` of `NO` are two plates. The country of the **plate** is not the country of the **zone**: the zone's country only picks the holiday calendar.
 2. The candidate spots depend on the observation: with a `viewId` (the frame was checked against a camera view) they
    are the spots of that view and their geometry is `parking_spots.image_polygon`, the pixel space of the view's
    corrected image that `vehiclePolygon` is in; without one (legacy) they are the zone's spots that are on no view,
@@ -50,7 +52,7 @@ Flow for one observation (`DetectionService`):
    The time of an observation is the `timestamp` of the event (never later than now), not the time it is processed: after an
    outage or a backlog an old sighting neither refreshes `last_seen_at` nor starts a fresh grace period. An observation older than
    `observation-max-age-seconds` (default 10 minutes) is dropped (acknowledged, logged at debug without the plate).
-4. Violation found: opened once per plate+spot+type (database partial unique index), otherwise re-confirmed
+4. Violation found: opened once per (country, plate)+spot+type (database partial unique index), otherwise re-confirmed
    (`last_seen_at` is refreshed at most every `touch-interval-seconds`). A vehicle that was already fined and is
    still there does not get a second violation, and neither does one that was fined for the same reason in the same zone
    within `refine-block-hours`, even when its spot was deleted and drawn again meanwhile (re-scan, "Töm ytan", rollback: the
@@ -233,7 +235,7 @@ registry data can be resolved and reopened (with a new grace period) when lookup
 ### Vehicle registry (lookup-service)
 
 Used only when a decision needs it (spot type `ev`, or an applicable rule with a vehicle filter while the detector class
-is unknown), at most once per observation. `GET {LOOKUP_SERVICE_URL}/internal/v1/vehicles/{plate}?country=<zones.country>`
+is unknown), at most once per observation. `GET {LOOKUP_SERVICE_URL}/internal/v1/vehicles/{plate}?country=<country of the plate>` (the registration country of the plate, not the zone's; ADR 0025 D9)
 with `X-Internal-Api-Key` (`LOOKUP_INTERNAL_API_KEY`, the key of lookup-service); only `vehicleType` and `fuelType` are read (never owner data). Found vehicles are cached
 `parkview.lookup.cache-ttl-minutes`; "not found" and failed lookups for `negative-cache-ttl-seconds`.
 Explicit connect/read timeouts, no retries. The call goes through the platform `UpstreamCall`: a connection failure, a timeout or a 5xx is a failed lookup (counted, fails open), 404 is an unknown vehicle (not a failure), and so is a 400 with the code `country.unsupported` (lookup-service has no provider for the country of the plate, ADR 0025 D10: the registry only enriches, the plate is judged on what the camera saw); any other 400 is a failed lookup. `parkview.rule-engine.vehicle-lookup-enabled=false` switches it off.
@@ -260,13 +262,13 @@ and do not imply reading, so a token that holds only the write permission is ref
 |---|---|---|
 | `GET /api/v1/violations/site/{siteId}` | `violation:read` + site in the scope (admin: any) | active violations of the site, in its zones and outside them, newest first |
 | `GET /api/v1/violations/zone/{zoneId}` | `violation:read` + site of the zone is one of the operator's sites (admin: any zone) | active (not resolved, not fined) violations, newest first |
-| `GET /api/v1/violations/plate/{plate}` | driver (own plate), or `violation:read` | all violations of the plate, newest first; an operator sees only those in their `zones`, an administrator all; `imagePath` only with `violation:read` |
+| `GET /api/v1/violations/plate/{plate}?country=` | driver (own plate), or `violation:read` | all violations of the plate (of its `country`, default `SE`), newest first; an operator sees only those in their `zones`, an administrator all; `imagePath` only with `violation:read` |
 | `PATCH /api/v1/violations/{id}/resolve` | `violation:resolve` + zone of the violation (admin: any zone) | 204; 404 unknown; 409 when already fined; publishes `violation.resolved` (`MANUAL`) |
-| `POST /api/v1/permits` | `permit:manage` + zone (global permit: admin) | 201 + `Location`; a permit without `zoneId` is valid everywhere and needs an admin |
-| `GET /api/v1/permits?plate=&zoneId=` | `permit:read` | operators see their zones and global permits |
+| `POST /api/v1/permits` | `permit:manage` + zone (global permit: admin) | 201 + `Location`; a permit without `zoneId` is valid everywhere and needs an admin; the body takes an optional `country` (default `SE`) and the plate must fit the format of that country |
+| `GET /api/v1/permits?plate=&country=&zoneId=` | `permit:read` | operators see their zones and global permits; with `plate` the `country` defaults to `SE`, without `plate` no `country` means every country |
 | `GET /api/v1/permits/{id}` | `permit:read` + zone of the permit | |
 | `DELETE /api/v1/permits/{id}` | `permit:manage` + zone of the permit (global: admin) | 204 |
-| `GET /api/v1/fines/plate/{plate}?includeVoided=` | driver (own plate: registered for the user, see "Plates of a driver"), or `violation:read` | fines of the plate, newest first; another driver's plate is 403; an operator sees only the fines in their `sites` (a plate with fines elsewhere gives an empty list), an administrator all; voided fines only for staff with `includeVoided=true` (drivers never see them); `imagePath` only with `violation:read` |
+| `GET /api/v1/fines/plate/{plate}?country=&includeVoided=` | driver (own plate: registered for the user in that `country`, see "Plates of a driver"), or `violation:read` | fines of the plate (of its `country`, default `SE`; a `country` that is not two letters is 400), newest first; another driver's plate, or the same text in another country, is 403; an operator sees only the fines in their `sites` (a plate with fines elsewhere gives an empty list), an administrator all; voided fines only for staff with `includeVoided=true` (drivers never see them); `imagePath` only with `violation:read` |
 | `GET /api/v1/fines/site/{siteId}?paid=&includeVoided=` | `violation:read` + site in the scope (admin: any) | fines of the site, in its zones and outside them; filters as for a zone |
 | `GET /api/v1/fines/zone/{zoneId}?paid=&includeVoided=` | `violation:read` + site of the zone is one of the operator's sites (admin: any zone) | fines of the zone, newest first; optional `paid=true\|false` filter; voided fines left out unless `includeVoided=true` |
 | `GET /api/v1/fines/{id}` | driver (plate of the fine is registered for the user), or `violation:read` + zone of the fine (admin: any zone) | 404 unknown, 403 for someone else's fine; a driver gets 404 for a voided fine |
@@ -280,10 +282,10 @@ and do not imply reading, so a token that holds only the write permission is ref
 | `POST /api/v1/disputes/{id}/withdraw` | driver (own plate) | 200 + the dispute; 404 for someone else's; 409 when not open any more |
 | `GET /api/v1/disputes?status=open\|decided\|all&zoneId=&page=&size=` | `fine:read`, limited to the zones in the token (admin: all) | newest first, total in `X-Total-Count`; `status` defaults to `open`, `decided` = upheld, voided and withdrawn; `zoneId` must be one of the caller's zones (403 otherwise) |
 | `POST /api/v1/disputes/{id}/decision` | `fine:manage` + zone of the dispute (admin: any zone) | body `{outcome: upheld\|voided, note}` (note 10-1000 characters, mandatory); 200 + the dispute; 404 outside the caller's zones; 409 when already decided or withdrawn |
-| `GET /internal/v1/fines/{id}` | `X-Internal-Api-Key` | `{id, plate, userId, zoneId, siteId, amount, currency, paid, voided, disputed}` (`amount` + `currency` ISO 4217 are the fine's, i.e. the currency of its site; `siteId` always set: payment-service lets an operator pay a fine only at one of their sites); payment-service must not charge a voided fine nor start a payment while `disputed` |
+| `GET /internal/v1/fines/{id}` | `X-Internal-Api-Key` | `{id, plate, country, userId, zoneId, siteId, amount, currency, paid, voided, disputed}` (`amount` + `currency` ISO 4217 are the fine's, i.e. the currency of its site; `siteId` always set: payment-service lets an operator pay a fine only at one of their sites); payment-service must not charge a voided fine nor start a payment while `disputed` |
 
-Fine JSON (read API and the response of the two commands; online payment goes through payment-service): `id, plate, siteId, zoneId, reason, amount, currency,
-issuedAt, paid, imagePath, paidAt, voided, voidedAt, disputed, disputeStatus`. `reason` is the stored lower-case value (`no_parking | overstay | wrong_permit | boundary_exceeded | wrong_vehicle_type`),
+Fine JSON (read API and the response of the two commands; online payment goes through payment-service): `id, plate, country, siteId, zoneId, reason, amount, currency,
+issuedAt, paid, imagePath, paidAt, voided, voidedAt, disputed, disputeStatus`. `country` is the registration country of the plate (ISO 3166-1 alpha-2, upper case), never the country of the site. `reason` is the stored lower-case value (`no_parking | overstay | wrong_permit | boundary_exceeded | wrong_vehicle_type`),
 `amount` a number (scaled to the fraction digits of its currency by `Money.scale`: 2 for SEK, EUR, NOK, DKK and USD) next to its `currency` (ISO 4217, upper case), `issuedAt`, `paidAt` and `voidedAt` ISO-8601 instants; `zoneId`, `imagePath`, `paidAt` and `voidedAt` may be null. `disputed` is true while a dispute is open, `disputeStatus` is the status of the latest dispute (`open | upheld | voided | withdrawn`) or null. The owner's `userId`, the void reason and the actors are never returned here. The lists are served from
 the indexes `fines_plate_issued_idx`, `fines_site_issued_idx` and `fines_zone_issued_idx`. These endpoints replace the frontend's direct read of the `fines` table, so the row level
 security policy that lets every signed-in user read all fines can be dropped.
@@ -309,9 +311,10 @@ dispute actions. Each command writes its row in the same transaction as the chan
 
 The access token carries identity and coarse authorisation only: `sub`, `app_metadata.role` and `permissions`.
 **There is no `plates` claim**: plates are personal data, would be stale until the token is renewed (a newly added plate invisible for up to
-the token lifetime) and have no size bound. Whenever a driver addresses a plate (`RuleAccessPolicy.canAccessPlate`) the service asks
-`PlateDirectory.platesOf(userId)`; `ReadModelPlateDirectory` reads `identity.v_user_plates` (`PlateOwnerView.findByUserId`) and caches the
-set per user for `parkview.access.plates-cache-ttl` (default 30 s, at most `plates-cache-max` users): a plate registered by the driver is
+the token lifetime) and have no size bound. Whenever a driver addresses a plate (`RuleAccessPolicy.canAccessPlate(user, country, plate)`) the service asks
+`PlateDirectory.countryPlateKeysOf(userId)`: the plates of the user as (country, plate) keys such as `SE:ABC123` (`Plates.key`), because a plate is its text
+and its country, and a driver who owns the Swedish `ABC123` does not own the Norwegian one. `ReadModelPlateDirectory` reads `identity.v_user_plates` (`PlateOwnerView.findByUserId`, columns
+`id, user_id, plate, country`; a row without a country is `SE`) and caches the set per user for `parkview.access.plates-cache-ttl` (default 30 s, at most `plates-cache-max` users): a plate registered by the driver is
 accepted within that time, and no cache entry outlives it. Staff (operator, admin) do not need the directory.
 
 **There is no `sites` claim either** (an access-control list inside a bearer token stays valid after an administrator removed a site and grows
@@ -343,7 +346,7 @@ HTTP statuses are not affected and stay English.
   `dispute.alreadyDecided` (409); `fine.voidPaid`, `fine.payVoided`, `fine.payUnderReview` (409); `violation.fineAlreadyIssued` (409);
   `permit.plateEmpty`, `permit.validToNotAfterValidFrom` (422); `notFound.fine`, `notFound.dispute`, `notFound.dispute-of-fine`, `notFound.permit`,
   `notFound.violation` (404).
-* DTO validation: the plate of `CreatePermitRequest` is checked by the library `@PlateNumber` (raw text up to 16 characters, normalised form 2 to 8 letters or digits; `"---"` is invalid) with the service message `{validation.plateCharacters}`. The literal `message` of `@Pattern` is `{validation.<rule>}` (`plateCharacters`, `disputeOutcome`, `paidMethod`, `disputeStatusFilter`) and
+* DTO validation: the plate of `CreatePermitRequest` and `PublicFineLookupRequest` is checked together with its `country` by the platform's `@ValidCountryPlate(country, plate)` (`PlateRules`: `SE` 2 to 7 letters or digits with at least one letter, any other country 2 to 10; a blank `country` is `SE`; `"---"` is invalid), and a `country` of a query is two letters (`parkview.constraints.countryCode`), and one of a request body must be two letters for `@ValidCountryPlate`; lower case is read as upper case in both (only events must carry it in upper case). The literal `message` of `@Pattern` is `{validation.<rule>}` (`disputeOutcome`, `paidMethod`, `disputeStatusFilter`) and
   `@NotBlank`/`@Size` use the bundles too, so a field error is Swedish or English, never the language of the validator library. `ErrorMessagesConfig` of parkview-web wires
   the bundles into the validator.
 * Adding a message: new code in the exception, one line in `errors.properties` and one in `errors_sv.properties` (same placeholders). Internal guards
@@ -352,16 +355,16 @@ HTTP statuses are not affected and stay English.
 ### Evidence and disputes
 
 **Frozen evidence.** When the fine sweep issues a fine, `FineIssuingService` writes one `fine_evidence` row in the same transaction (a rollback leaves neither fine nor evidence).
-It holds `plate, zoneId, zoneAddress, spotId, spotNumber, violationType, violationId, ruleSummary, graceMinutes, violationDetectedAt, graceExpiredAt, issuedAt, detectionIds, imagePaths,
+It holds `plate, country, zoneId, zoneAddress, spotId, spotNumber, violationType, violationId, ruleSummary, graceMinutes, violationDetectedAt, graceExpiredAt, issuedAt, detectionIds, imagePaths,
 minConfidence, decisionBasis` (`automatic`). `ruleSummary` is plain text built when the violation was opened from the rule that decided it ("Parking is not allowed while this applies:
 zone rule "Weekday" (Mon-Fri 08:00-18:00)."), stored with the violation (`spot_violations.rule_summary`) and copied into the evidence, so editing the zone rules later changes nothing.
-`imagePaths` / `detectionIds` / `minConfidence` come from the newest (at most 10) non-rejected detections of the plate in the zone from 5 minutes before the violation until the fine
+`imagePaths` / `detectionIds` / `minConfidence` come from the newest (at most 10) non-rejected detections of the plate (of its country, `DetectionDirectory.involvedIn(country, plate, ...)`) in the zone from 5 minutes before the violation until the fine
 (`detections`, read model `DetectionView`, ADR 0001); they are empty / null when there are none. Nothing updates or deletes evidence: the entity is `@Immutable`, the repository only
 has `save` and `findById`, and a trigger (`fine_evidence_immutable`) rejects every UPDATE and DELETE in the database (TRUNCATE is deliberately not covered). Fines issued before this
 change have no evidence (`recorded:false`, "not recorded"); nothing is back-filled. Snapshots can show other people's cars: only `GET .../evidence` (operators with `violation:read`)
 returns their keys, the driver's explanation never does. A key is used like the `imagePath` of a fine or detection (the existing snapshot endpoints of file-service/ingestion-service).
 
-**Disputes** (`fine_disputes`): `id, fine_id, plate, zone_id, opened_by_user_id, channel (driver|operator), message, status (open|upheld|voided|withdrawn), opened_at, decided_by_user_id,
+**Disputes** (`fine_disputes`): `id, fine_id, plate, country, zone_id, opened_by_user_id, channel (driver|operator), message, status (open|upheld|voided|withdrawn), opened_at, decided_by_user_id,
 decided_at, decision_note`. At most one dispute per fine is open (partial unique index `fine_disputes_one_open_uq`). Rules:
 
 * A dispute can be opened for a fine that is neither paid nor voided; a second open dispute is 409; a fine that an operator already upheld cannot be disputed again (a withdrawn
@@ -375,19 +378,19 @@ decided_at, decision_note`. At most one dispute per fine is open (partial unique
 * Every command locks the fine row first (the same lock as void, mark-paid and the payment event) and then reads the dispute, so none of them interleave. The message and the decision
   note are personal text: stored, shown to the driver and to staff, never logged and never part of an event. A fine or dispute the caller may not see is answered with 404, not 403.
 
-Violation JSON: `id, spotId, zoneId, plate, userId, violationType, detectedAt, graceUntil, lastSeenAt, resolvedAt,
+Violation JSON: `id, spotId, zoneId, plate, country, userId, violationType, detectedAt, graceUntil, lastSeenAt, resolvedAt,
 resolutionReason, fineIssuedAt, fineId, imagePath, notifiedAt, createdAt`. `violationType` is `BOUNDARY_EXCEEDED | WRONG_PERMIT | OVERSTAY | NO_PARKING | WRONG_VEHICLE_TYPE`.
 
 ### The public fine page (ADR 0020)
 
-`POST /api/v1/public/fines/{fineId}/lookup` with `{"plate": "..."}` reads a fine **without a token**: the proof is the fine number (a random UUID) and the plate, which
+`POST /api/v1/public/fines/{fineId}/lookup` with `{"plate": "...", "country": "SE"}` (`country` optional, default `SE`) reads a fine **without a token**: the proof is the fine number (a random UUID), the plate and its country, which
 goes in the body and never in the URL. It is the one handler of this service without `@PreAuthorize`: the path is in `parkview.security.public-paths`, the gateway lists it
 as `PUBLIC` for this path and `POST` only, and `PublicFineService` checks the plate (normalised, compared in constant time).
 
 * The answer is `PublicFineResponse`: the plain-language explanation of ADR 0005 (`EvidenceMapper.toPublic` builds it from the driver's explanation, so the two cannot drift
   apart) and the status `unpaid` / `paid` / `voided`. Never snapshots, detection ids, the keeper, user ids, other plates or the internal ids of sites, zones and cameras.
   Headers: `Cache-Control: no-store`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`.
-* An unknown number and a wrong plate are the same `404` (`notFound.fine`). A plate with characters a plate cannot have is a `400`.
+* An unknown number and a wrong plate are the same `404` (`notFound.fine`); so is the right text with another country. A plate that does not fit the format of its country is a `400`.
 * Wrong plates are counted per fine number in `fine_public_lookups`, for numbers that do not exist as well: after `max-failures` (5) within `window` (15 minutes) the number
   answers `429` (`publicLookup.locked`, with `Retry-After`) even for the right plate. The gateway adds a per-address limit (the tier of the sign-in endpoints).
 * Every look-up is a row: fine number, time, outcome (`ok`, `not_found`, `locked`) and a keyed hash of the caller's address. The plate that was typed is never stored or logged.
@@ -405,17 +408,21 @@ as `PUBLIC` for this path and `POST` only, and `PublicFineService` checks the pl
 
 | Direction | Topic / event type | Payload |
 |---|---|---|
-| consumed | `parkview.vehicle` / `vehicle.detected` | `cameraId, zoneId, plate?, vehiclePolygon[[x,y]], spotId?, spotNumber?, iou, confidence, timestamp(ms), vehicleClass?, viewId?` |
+| consumed | `parkview.vehicle` / `vehicle.detected` | `cameraId, zoneId, plate?, country?, vehiclePolygon[[x,y]], spotId?, spotNumber?, iou, confidence, timestamp(ms), vehicleClass?, viewId?` |
 | consumed | `parkview.payment` / `payment.completed.fine` | `paymentId, referenceId (fine id), referenceType, userId?, amount, currency, timestamp(ms)` (`amount` + `currency` are compared with the fine: another amount or currency is flagged for review) |
-| consumed | `parkview.session` / `session.ended` | `plate, zoneId, endedAt, occurredAt` (read; the other fields of session-service are ignored) |
+| consumed | `parkview.session` / `session.ended` | `plate, country?, zoneId, siteId?, endedAt, occurredAt` (read; the other fields of session-service are ignored) |
 | consumed | `parkview.mapping` / `map.updated` | `zoneId` (read; `versionNumber, spotCount, changeReason, timestamp(ms)` are ignored). Also published after zone-rule changes: harmless, the zone's spots are reloaded once |
-| published | `parkview.violation` / `violation.created` | `violationId, plate, zoneId, zoneAddress?, cameraId?, userId?, spotId, spotNumber?, violationType, graceMinutes, timestamp(ms), sessionId?` |
-| published | `parkview.violation` / `violation.resolved` | `violationId, plate, zoneId, reason (CORRECTED\|LEFT\|MANUAL), occurredAt` |
-| published | `parkview.violation` / `fine.issued` | `fineId, violationId, plate, userId?, zoneId, zoneAddress?, siteId, siteAddress?, amount, currency, timestamp(ms), violationType, sessionId?` |
-| published | `parkview.violation` / `fine.paid` | `fineId, plate, zoneId, siteId, amount, currency, method (online\|cash\|transfer\|other), occurredAt` |
-| published | `parkview.violation` / `fine.voided` | `fineId, plate, zoneId, occurredAt` |
-| published | `parkview.violation` / `fine.disputed` | `disputeId, fineId, plate, zoneId, channel (driver\|operator), occurredAt` |
-| published | `parkview.violation` / `fine.dispute.decided` | `disputeId, fineId, plate, zoneId, userId?, outcome (upheld\|voided\|withdrawn), occurredAt`; `userId` is the owner of the plate when known |
+| published | `parkview.violation` / `violation.created` | `violationId, plate, country, zoneId, zoneAddress?, siteId?, siteAddress?, cameraId?, userId?, spotId, spotNumber?, violationType, graceMinutes, timestamp(ms), sessionId?` |
+| published | `parkview.violation` / `violation.resolved` | `violationId, plate, country, zoneId, siteId?, reason (CORRECTED\|LEFT\|MANUAL), occurredAt` |
+| published | `parkview.violation` / `fine.issued` | `fineId, violationId, plate, country, userId?, zoneId, zoneAddress?, siteId, siteAddress?, amount, currency, timestamp(ms), violationType, sessionId?` |
+| published | `parkview.violation` / `fine.paid` | `fineId, plate, country, zoneId, siteId, amount, currency, method (online\|cash\|transfer\|other), occurredAt` |
+| published | `parkview.violation` / `fine.voided` | `fineId, plate, country, zoneId, siteId?, occurredAt` |
+| published | `parkview.violation` / `fine.disputed` | `disputeId, fineId, plate, country, zoneId, siteId?, channel (driver\|operator), occurredAt` |
+| published | `parkview.violation` / `fine.dispute.decided` | `disputeId, fineId, plate, country, zoneId, siteId?, userId?, outcome (upheld\|voided\|withdrawn), occurredAt, decisionNote?`; `userId` is the owner of the plate when known |
+
+**`country`** (ADR 0025 D9) sits next to every `plate`: the registration country of the plate, two upper-case letters (`^[A-Z]{2}$`, anything else is invalid and goes to the dead-letter topic), the `plate` itself stays the normalised
+text without a country prefix. This service always sets it on what it publishes. On what it consumes an absent or null `country` is `SE` (`Plates.DEFAULT_COUNTRY`), so producers that predate it keep working; the registry (lookup-service) only
+enriches a plate of a country and is never a condition for judging it (ADR 0025 D10).
 
 `vehicle.detected` is an **observation** published by ingestion for every occupied spot (throttled to about one per
 spot and plate every 30 s), not only for spots the detector flagged; the plate may be null (such observations are
@@ -472,30 +479,32 @@ Read only: the catalogue views of other services (see "Data read from other serv
 
 * `spot_violations.violation_type` and `fine_evidence.violation_type` are upper-case, `fines.reason` is lower-case (JPA converter, e.g. `wrong_vehicle_type`); all
   are limited by a check constraint.
-* `fines(id, plate, site_id, zone_id null, reason, amount, currency, issued_at, paid, user_id null, image_path null, session_id null, created_at, paid_at, paid_method, paid_by, voided_at, void_reason, voided_by)`. Constraints:
+* A plate is `(country, plate)` in every table that holds one: `country text not null default 'SE'` with the check `<table>_country_check (country ~ '^[A-Z]{2}$')` on `fines`, `fine_evidence`, `fine_disputes`, `plate_permits` and
+  `spot_violations`. The retention job anonymises the plate text only, the country stays (and is frozen in `fine_evidence` like every other column but `plate`, `image_paths` and `detection_ids`).
+* `fines(id, plate, country, site_id, zone_id null, reason, amount, currency, issued_at, paid, user_id null, image_path null, session_id null, created_at, paid_at, paid_method, paid_by, voided_at, void_reason, voided_by)`. Constraints:
   `fines_reason_check`, `fines_paid_method_check` (`online | cash | transfer | other`), `fines_not_paid_and_voided_check` (never both),
   `fines_amount_check` (`amount >= 0`), `fines_currency_check` (`currency ~ '^[A-Z]{3}$'`), `fines_paid_consistent_check` (`paid`, `paid_at` and `paid_method` are set together, as `Fine.markPaid` does) and
   `fines_voided_consistent_check` (`voided_at` and `voided_by` are set together, `void_reason` only on a voided fine; it may be null there because the retention job clears it).
-  Indexes `fines_plate_issued_idx`, `fines_site_issued_idx`, `fines_zone_issued_idx`.
+  Indexes `fines_plate_issued_idx (country, plate, issued_at desc)`, `fines_site_issued_idx`, `fines_zone_issued_idx`.
 * One fine per violation, enforced by the database: `fine_evidence.violation_id` is unique, `spot_violations.fine_id` has the foreign key `spot_violations_fine_fk -> fines` and the partial unique
   index `spot_violations_fine_uq (fine_id) where fine_id is not null`, and the check `spot_violations_fine_paired_check` says that `fine_id` and `fine_issued_at` are set together
   (`Violation.markFined` sets both). The claim with `FOR UPDATE SKIP LOCKED` already makes a second fine unlikely; should one be attempted anyway (`ViolationJobs`), its transaction
   fails on the constraint, rolls back as a whole (no second fine, evidence or event) and, when the violation then carries a fine, is logged as "fined already" instead of as an error; a constraint failure of any other kind (for example `fines_amount_check`) is logged as an ERROR and retried by the next sweep.
 * `fine_actions(id, fine_id -> fines on delete restrict, at, actor_id null, action void|mark_paid|paid_online|dispute_opened|dispute_upheld|dispute_voided|dispute_withdrawn|payment_needs_review, reason null, details jsonb)` with the index
   `fine_actions_fine_at_idx (fine_id, at desc)`.
-* `fine_evidence(fine_id pk -> fines, plate, site_id, site_address, zone_id, zone_address, spot_id, spot_number, violation_type, violation_id unique, rule_summary, grace_minutes, violation_detected_at, grace_expired_at, issued_at,
+* `fine_evidence(fine_id pk -> fines, plate, country, site_id, site_address, zone_id, zone_address, spot_id, spot_number, violation_type, violation_id unique, rule_summary, grace_minutes, violation_detected_at, grace_expired_at, issued_at,
   detection_ids jsonb, image_paths jsonb, min_confidence numeric(5,4), decision_basis 'automatic', created_at)` (no cascade) and `spot_violations.rule_summary` (the rule text frozen into it).
   The trigger `fine_evidence_immutable` rejects every DELETE and every UPDATE, with the single exception of the retention job (see "Data retention"). Indexes: `gin (detection_ids jsonb_path_ops)` and
   `gin (image_paths jsonb_path_ops)`, because ingestion-service asks through `v_fine_evidence` with jsonb containment which detections and pictures are evidence.
-* `fine_disputes(id, fine_id -> fines on delete restrict, plate, site_id, zone_id, opened_by_user_id null, channel driver|operator, message, status open|upheld|voided|withdrawn, opened_at, decided_by_user_id null,
+* `fine_disputes(id, fine_id -> fines on delete restrict, plate, country, site_id, zone_id, opened_by_user_id null, channel driver|operator, message, status open|upheld|voided|withdrawn, opened_at, decided_by_user_id null,
   decided_at null, decision_note null)` with the partial unique index `fine_disputes_one_open_uq (fine_id) where status = 'open'`, `fine_disputes_fine_opened_idx`,
   `fine_disputes_site_opened_idx` and `fine_disputes_zone_opened_idx`.
 * `outbox_events(id, seq identity unique, aggregate_type, aggregate_id, topic, event_type, payload text, request_id, created_at, published_at, attempts, next_attempt_at, last_error)` with exactly the standard
   indexes: `outbox_events_due_idx (seq)` and `outbox_events_pending_aggregate_idx (aggregate_id, seq)` on the unpublished rows, `outbox_events_published_idx (published_at)` on the published ones.
-* One open violation per plate, spot and type: partial unique index `spot_violations_open_uq`. Other `spot_violations` indexes: `spot_violations_active_idx`, `_stale_idx`, `_site_active_idx`, `_zone_active_idx`
-  (the sweeps and the read API look at active rows only), `spot_violations_plate_detected_idx`, and `spot_violations_resolved_idx (resolved_at)` for the retention job.
-* `plate_permits(plate, permit_type, site_id null = every site, zone_id null = whole site, valid_from, valid_to null = open ended, created_by)`.
-  Permit types are compared case-insensitively against `mapping.v_parking_spots.permit_type`.
+* One open violation per (country, plate), spot and type: partial unique index `spot_violations_open_uq (country, plate, spot_id, violation_type)`. Other `spot_violations` indexes: `spot_violations_active_idx`, `_stale_idx`, `_site_active_idx`, `_zone_active_idx`
+  (the sweeps and the read API look at active rows only), `spot_violations_plate_detected_idx (country, plate, detected_at desc)`, and `spot_violations_resolved_idx (resolved_at)` for the retention job.
+* `plate_permits(plate, country, permit_type, site_id null = every site, zone_id null = whole site, valid_from, valid_to null = open ended, created_by)`.
+  Permit types are compared case-insensitively against `mapping.v_parking_spots.permit_type`. A permit covers the plate of its country only (`plate_permits_plate_idx (country, plate)`).
 
 **Published views** (changeset `3-published-views`, `runOnChange:true`: dropped and created again whenever it changes, separate from the tables). They carry only the columns that the readers use, no
 free text and no personal data. The only reader is ingestion-service (role `svc_ingestion`); the grants (`usage` on the schema, `select` on the two
@@ -555,11 +564,11 @@ the mapped ones. Liquibase never creates or alters these views and this service 
 | `mapping.v_zone_rules` | parking-mapping-service | `id`, `site_id`, `zone_id` (null = site rule), `label`, `priority`, `enabled`, `vehicle_types` (`text[]`), `permit_required`, `weekdays` (`int[]`), `start_time`, `end_time` (`time`, read as text and parsed), `applies_holidays`, `max_minutes`, `no_parking` | `ZoneRuleView` |
 | `mapping.v_parking_spots` | parking-mapping-service | `id`, `site_id`, `zone_id`, `spot_number`, `type`, `shape` (only `polygon` is read for legacy spots), `permit_type`, `coordinates` (jsonb, null for a spot that only has a geo polygon: skipped), `boundary_grace_min`, `permit_grace_min`, `max_minutes` | `ParkingSpotView` |
 | `mapping.v_parking_spots` (camera views) | parking-mapping-service | `id`, `view_id` (uuid, null = legacy spot), `image_polygon` (jsonb, polygon in the view's corrected image) | `SpotPlacementView` |
-| `sessions.v_sessions` | session-service | `id`, `plate`, `site_id`, `zone_id`, `started_at`, `ended_at`, `voided_at` (a voided session is not active, so it never causes an `OVERSTAY`) | `SessionView` |
-| `identity.v_user_plates` | authentication-service | `id`, `user_id`, `plate` | `PlateOwnerView` |
+| `sessions.v_sessions` | session-service | `id`, `plate`, `site_id`, `zone_id`, `started_at`, `ended_at`, `voided_at`, `country` (the last column; a voided session is not active, so it never causes an `OVERSTAY`; a session matches the plate of its country only) | `SessionView` |
+| `identity.v_user_plates` | authentication-service | `id`, `user_id`, `plate`, `country` (the last column, ADR 0025 D9) | `PlateOwnerView` |
 | `identity.v_user_sites` | authentication-service | `user_id`, `site_id` | `UserSiteView` |
 | `identity.v_user_permissions` | authentication-service | `user_id`, `permission` | `UserPermissionView` (`ReadModelPermissionDirectory`, only with `parkview.permissions.source=directory`, ADR 0022 D3; cache `parkview.permissions.cache-ttl` 30 s) |
-| `ingestion.v_detections` | ingestion-service | `id`, `plate`, `corrected_plate`, `site_id`, `zone_id`, `image_path`, `confidence`, `review_status`, `at` (the snapshots that go into the evidence of a fine; rejected detections are left out) | `DetectionView` |
+| `ingestion.v_detections` | ingestion-service | `id`, `plate`, `corrected_plate`, `site_id`, `zone_id`, `image_path`, `confidence`, `review_status`, `at`, `country` (the last column, ADR 0025 D9; the snapshots that go into the evidence of a fine, found by (country, plate): a detection of the same text from another country is never evidence; a null country is read as `SE`; rejected detections are left out) | `DetectionView` |
 
 **Camera views.** A spot is either a legacy spot (`view_id` null, polygon in `coordinates`) or drawn on a camera view
 (`view_id` set, polygon in `image_polygon`). `SpotDirectory` has `polygonSpotsOf(site)` for the first kind and
@@ -690,7 +699,7 @@ Tests: geometry table tests (clockwise and counter-clockwise polygons, crossing 
 incl. midnight crossing, holidays and Europe/Stockholm DST dates; priority and first match wins; every violation type and
 fail-open case; vehicle-code mapping; grace values; overstay with a fixed clock), the Jollyday calendar for the Swedish
 2026 holidays, the lookup client (MockRestServiceServer), violation lifecycle (type change, grace per type), fine issuing,
-MockMvc security tests (401/403/404/409/400, problem+json), internal and ops key matrix (own, previous, ops), `ReadModelPlateDirectoryTest` (normalised plates, cache TTL), `ReadModelOperatorSitesTest`, listener payloads, Testcontainers tests (unique index,
+MockMvc security tests (401/403/404/409/400, problem+json), internal and ops key matrix (own, previous, ops), `ReadModelPlateDirectoryTest` (normalised plates, country keys, cache TTL), `ReadModelOperatorSitesTest`, listener payloads, Testcontainers tests (unique index,
 `SKIP LOCKED` claim, permit queries, read models against catalogue views with extra columns, `time`/array columns)
 and a full flow test against real Postgres without a broker (`RuleServiceFlowTest`: the Kafka listeners are called with the records the broker would deliver, the outbox relay delivers to a recording sink; incl. void, manual and online payment events, and a void racing a payment).
 Evidence and disputes: `FineEvidenceServiceTest` (what is frozen, snapshots, fallbacks), `RuleSummariesTest` (the rule text per violation type), `FineEvidenceRepositoryTest` (round trip, the trigger

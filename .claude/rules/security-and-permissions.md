@@ -5,7 +5,7 @@ paths:
   - "src/main/java/com/parkview/ruleengine/security/**"
   - "src/test/java/com/parkview/ruleengine/controller/**"
   - "src/test/java/com/parkview/ruleengine/security/**"
-last-verified: 2026-11-19
+last-verified: 2026-12-06
 ---
 
 # Security and permissions
@@ -24,6 +24,8 @@ The generated block of `Permission.java` is delimited by `BEGIN GENERATED permis
 * The token holds `sub`, `role`, `permissions` only (ADR 0011). `ReadModelOperatorSites` (over `identity.v_user_sites`) and `ReadModelPlateDirectory` (over `identity.v_user_plates`) implement the platform ports and are cached (`parkview.access.*-cache-ttl`, 30 s). A database error refuses the request.
 * `GET /internal/v1/fines/{id}` is opened by the platform filter chain with this service's own key (`ROLE_INTERNAL`) and has no `@PreAuthorize`. `lookup-service` and `file-service` call the public endpoint with the caller's token instead (its contract, ADR 0012: CLAUDE.md §3).
 * The call to lookup-service uses its own key `LOOKUP_INTERNAL_API_KEY` (no fallback to `INTERNAL_API_KEY`), explicit timeouts, and `UpstreamCall`; the caller's token is never logged.
+
+* A plate in a request is its country and its text: `country` is an optional `@RequestParam` (`@Pattern` `PlateCountries.PARAMETER_PATTERN`, default `SE` through `PlateCountries.of`) or a body field (`@ValidCountryPlate`). A driver reaches a plate only when `(country, plate)` is one of `PlateDirectory.countryPlateKeysOf(userId)`: the same text in another country is 403.
 
 ## New endpoint checklist
 
