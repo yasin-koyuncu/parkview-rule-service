@@ -163,6 +163,7 @@ class PlatePermitRepositoryTest {
 
         assertThat(repository.countHeldTypes("NO", "AB12345", List.of("resident"), "z1", "z1", NOW)).isEqualTo(1);
         assertThat(repository.countHeldTypes("SE", "AB12345", List.of("resident"), "z1", "z1", NOW)).isZero();
+        repository.flush();
         assertThat(jdbc.queryForObject("select country from plate_permits where plate = 'AB12345'", String.class)).isEqualTo("NO");
     }
 
@@ -179,11 +180,16 @@ class PlatePermitRepositoryTest {
     }
 
     @Test
-    void databaseRejectsACountryThatIsNotTwoUpperCaseLettersAndDefaultsToSE() {
+    void databaseRejectsACountryThatIsNotTwoUpperCaseLetters() {
+        // the only statement that may fail in this test: a refused statement aborts the transaction of a @DataJpaTest
         assertThatThrownBy(() -> jdbc.update("""
                 insert into plate_permits (plate, country, permit_type, valid_from, created_by)
                 values ('ABC123', 'Norway', 'resident', now(), 'x')"""))
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("plate_permits_country_check");
+    }
+
+    @Test
+    void aPermitRowWrittenWithoutACountryIsSwedish() {
         jdbc.update("""
                 insert into plate_permits (plate, permit_type, valid_from, created_by)
                 values ('DEF456', 'resident', now(), 'x')""");
