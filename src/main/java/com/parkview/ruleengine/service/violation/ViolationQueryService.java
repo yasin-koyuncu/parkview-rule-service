@@ -33,15 +33,16 @@ public class ViolationQueryService {
         return violations.findActiveBySite(siteId, pageable);
     }
 
-    public Page<Violation> byPlate(String plate, Pageable pageable) {
-        return violations.findByPlate(plate, pageable);
+    /** The violations of a plate with its registration country (ADR 0025 D9). */
+    public Page<Violation> byPlate(String country, String plate, Pageable pageable) {
+        return violations.findByCountryAndPlate(country, plate, pageable);
     }
 
     /** Same, limited to the given sites (an operator). No sites, no violations. */
-    public Page<Violation> byPlateInSites(String plate, List<String> siteIds, Pageable pageable) {
+    public Page<Violation> byPlateInSites(String country, String plate, List<String> siteIds, Pageable pageable) {
         if (siteIds.isEmpty()) {
             return Page.empty(pageable);
         }
-        return violations.findByPlateAndSiteIdIn(plate, siteIds, pageable);
+        return violations.findByCountryAndPlateAndSiteIdIn(country, plate, siteIds, pageable);
     }
 }

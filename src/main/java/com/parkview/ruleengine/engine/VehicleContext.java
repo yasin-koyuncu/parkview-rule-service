@@ -16,7 +16,7 @@ final class VehicleContext {
 
     private final String plate;
     private final VehicleClass detectedClass;
-    private final String country;
+    private final String plateCountry;
     private final VehicleDirectory directory;
     private final boolean lookupEnabled;
 
@@ -26,11 +26,12 @@ final class VehicleContext {
     /**
      * @param plate         normalised plate, null when unknown
      * @param detectedClass class reported by the detector, null when unknown
+     * @param plateCountry  the registration country of the plate (not the zone's): it picks the registry (ADR 0025 D9)
      */
-    VehicleContext(String plate, VehicleClass detectedClass, String country, VehicleDirectory directory, boolean lookupEnabled) {
+    VehicleContext(String plate, VehicleClass detectedClass, String plateCountry, VehicleDirectory directory, boolean lookupEnabled) {
         this.plate = plate;
         this.detectedClass = detectedClass;
-        this.country = country;
+        this.plateCountry = plateCountry;
         this.directory = directory;
         this.lookupEnabled = lookupEnabled;
     }
@@ -52,7 +53,7 @@ final class VehicleContext {
         if (!fetched) {
             fetched = true;
             if (lookupEnabled && plate != null) {
-                info = directory.lookup(plate, country);
+                info = directory.lookup(plate, plateCountry);
             }
         }
         return info;

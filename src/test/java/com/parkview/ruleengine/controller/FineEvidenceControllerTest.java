@@ -122,7 +122,8 @@ class FineEvidenceControllerTest {
                 .andExpect(jsonPath("$.decisionBasis").value("automatic"))
                 .andExpect(jsonPath("$.detectionIds[0]").value(DETECTION_ID.toString()))
                 .andExpect(jsonPath("$.imagePaths[0]").value("snapshots/cam-1/a.jpg"))
-                .andExpect(jsonPath("$.length()").value(19));
+                .andExpect(jsonPath("$.country").value("SE"))
+                .andExpect(jsonPath("$.length()").value(20));
     }
 
     @Test

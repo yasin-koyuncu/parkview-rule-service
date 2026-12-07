@@ -61,8 +61,8 @@ class ViolationEvaluatorTest {
         build(properties);
         when(ruleCache.rulesOf(Place.of(ZONE_ID, ZONE_ID))).thenReturn(List.of());
         when(vehicles.lookup(anyString(), anyString())).thenReturn(Optional.empty());
-        when(sessions.startOfActiveSession(anyString(), any(Place.class))).thenReturn(Optional.empty());
-        when(permits.holdsAll(anyString(), any(Place.class), any(), any())).thenReturn(true);
+        when(sessions.startOfActiveSession(anyString(), anyString(), any(Place.class))).thenReturn(Optional.empty());
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(true);
     }
 
     private void build(RuleEngineProperties props) {
@@ -86,7 +86,7 @@ class ViolationEvaluatorTest {
     }
 
     private Optional<ViolationType> evaluate(ParkingSpot spot, boolean insideLines, String plate, VehicleClass detected, int zoneMax) {
-        return evaluator.evaluate(new Observation(zone(zoneMax), spot, insideLines, plate, detected, NOW));
+        return evaluator.evaluate(new Observation(zone(zoneMax), spot, insideLines, plate, "SE", detected, NOW));
     }
 
     private Optional<ViolationType> evaluate(ParkingSpot spot) {
@@ -150,7 +150,7 @@ class ViolationEvaluatorTest {
     void noParkingComesBeforeEverythingElse() {
         withRules(Rules.rule().noParking().permit("resident").maxMinutes(1).build());
         registryKnows(VehicleClass.CAR, Fuel.OTHER);
-        when(permits.holdsAll(anyString(), any(Place.class), any(), any())).thenReturn(false);
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(false);
 
         assertThat(evaluate(spot("ev"), false, PLATE, VehicleClass.CAR, 0)).contains(ViolationType.NO_PARKING);
     }
@@ -203,7 +203,7 @@ class ViolationEvaluatorTest {
     void aWrongVehicleTypeComesBeforeAWrongPermit() {
         registryKnows(VehicleClass.CAR, Fuel.OTHER);
         withRules(Rules.rule().permit("resident").build());
-        when(permits.holdsAll(anyString(), any(Place.class), any(), any())).thenReturn(false);
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(false);
 
         assertThat(evaluate(spot("ev"))).contains(ViolationType.WRONG_VEHICLE_TYPE);
     }
@@ -212,11 +212,11 @@ class ViolationEvaluatorTest {
 
     @Test
     void aPermitSpotNeedsAPermitOfItsType() {
-        when(permits.holdsAll(PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("resident"), NOW)).thenReturn(false);
+        when(permits.holdsAll("SE", PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("resident"), NOW)).thenReturn(false);
 
         assertThat(evaluate(spot("permit", "resident", 0))).contains(ViolationType.WRONG_PERMIT);
 
-        when(permits.holdsAll(PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("resident"), NOW)).thenReturn(true);
+        when(permits.holdsAll("SE", PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("resident"), NOW)).thenReturn(true);
 
         assertThat(evaluate(spot("permit", "resident", 0))).isEmpty();
     }
@@ -230,11 +230,11 @@ class ViolationEvaluatorTest {
 
     @Test
     void aDisabledSpotNeedsADisabledPermit() {
-        when(permits.holdsAll(PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("disabled"), NOW)).thenReturn(false);
+        when(permits.holdsAll("SE", PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("disabled"), NOW)).thenReturn(false);
 
         assertThat(evaluate(spot("disabled"))).contains(ViolationType.WRONG_PERMIT);
 
-        when(permits.holdsAll(PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("disabled"), NOW)).thenReturn(true);
+        when(permits.holdsAll("SE", PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("disabled"), NOW)).thenReturn(true);
 
         assertThat(evaluate(spot("disabled"))).isEmpty();
     }
@@ -242,7 +242,7 @@ class ViolationEvaluatorTest {
     @Test
     void theDecidingRulesPermitIsRequiredOnAnyRegularSpot() {
         withRules(Rules.rule().permit("Resident").build());
-        when(permits.holdsAll(PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("resident"), NOW)).thenReturn(false);
+        when(permits.holdsAll("SE", PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("resident"), NOW)).thenReturn(false);
 
         assertThat(evaluate(spot("paid"))).contains(ViolationType.WRONG_PERMIT);
     }
@@ -260,10 +260,10 @@ class ViolationEvaluatorTest {
     @Test
     void spotAndRulePermitsAreCheckedTogetherInOneQuery() {
         withRules(Rules.rule().permit("loading").build());
-        when(permits.holdsAll(PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("resident", "loading"), NOW)).thenReturn(false);
+        when(permits.holdsAll("SE", PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("resident", "loading"), NOW)).thenReturn(false);
 
         assertThat(evaluate(spot("permit", "resident", 0))).contains(ViolationType.WRONG_PERMIT);
-        verify(permits, times(1)).holdsAll(anyString(), any(Place.class), any(), any());
+        verify(permits, times(1)).holdsAll(anyString(), anyString(), any(Place.class), any(), any());
     }
 
     @Test
@@ -272,7 +272,7 @@ class ViolationEvaluatorTest {
 
         evaluate(spot("permit", "resident", 0));
 
-        verify(permits).holdsAll(eq(PLATE), eq(Place.of(ZONE_ID, ZONE_ID)), eq(Set.of("resident")), eq(NOW));
+        verify(permits).holdsAll(eq("SE"), eq(PLATE), eq(Place.of(ZONE_ID, ZONE_ID)), eq(Set.of("resident")), eq(NOW));
     }
 
     @Test
@@ -285,14 +285,14 @@ class ViolationEvaluatorTest {
 
     @Test
     void stayingLongerThanTheZoneLimitIsAnOverstay() {
-        when(sessions.startOfActiveSession(PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(121 * 60)));
+        when(sessions.startOfActiveSession("SE", PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(121 * 60)));
 
         assertThat(evaluate(spot("paid"), true, PLATE, VehicleClass.CAR, 120)).contains(ViolationType.OVERSTAY);
     }
 
     @Test
     void exactlyTheLimitIsNotYetAnOverstay() {
-        when(sessions.startOfActiveSession(PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(120 * 60)));
+        when(sessions.startOfActiveSession("SE", PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(120 * 60)));
 
         assertThat(evaluate(spot("paid"), true, PLATE, VehicleClass.CAR, 120)).isEmpty();
     }
@@ -300,7 +300,7 @@ class ViolationEvaluatorTest {
     @Test
     void theRulesLimitOverridesTheSpotAndTheZone() {
         withRules(Rules.rule().maxMinutes(30).build());
-        when(sessions.startOfActiveSession(PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(31 * 60)));
+        when(sessions.startOfActiveSession("SE", PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(31 * 60)));
 
         assertThat(evaluate(spot("timed", null, 240), true, PLATE, VehicleClass.CAR, 480)).contains(ViolationType.OVERSTAY);
     }
@@ -308,14 +308,14 @@ class ViolationEvaluatorTest {
     @Test
     void aRuleLimitLongerThanTheZoneDefaultRelaxesIt() {
         withRules(Rules.rule().maxMinutes(300).build());
-        when(sessions.startOfActiveSession(PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(200 * 60)));
+        when(sessions.startOfActiveSession("SE", PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(200 * 60)));
 
         assertThat(evaluate(spot("paid"), true, PLATE, VehicleClass.CAR, 120)).isEmpty();
     }
 
     @Test
     void timedAndLoadingSpotsUseTheirOwnLimitBeforeTheZones() {
-        when(sessions.startOfActiveSession(PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(61 * 60)));
+        when(sessions.startOfActiveSession("SE", PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(61 * 60)));
 
         assertThat(evaluate(spot("timed", null, 60), true, PLATE, VehicleClass.CAR, 480)).contains(ViolationType.OVERSTAY);
         assertThat(evaluate(spot("loading", null, 60), true, PLATE, VehicleClass.CAR, 480)).contains(ViolationType.OVERSTAY);
@@ -323,7 +323,7 @@ class ViolationEvaluatorTest {
 
     @Test
     void otherSpotTypesIgnoreTheirMaxMinutesColumn() {
-        when(sessions.startOfActiveSession(PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(61 * 60)));
+        when(sessions.startOfActiveSession("SE", PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(61 * 60)));
 
         assertThat(evaluate(spot("paid", null, 30), true, PLATE, VehicleClass.CAR, 0)).isEmpty();
         verifyNoInteractions(sessions);
@@ -338,7 +338,7 @@ class ViolationEvaluatorTest {
     @Test
     void withoutAnActiveSessionOverstayCannotBeJudged() {
         assertThat(evaluate(spot("paid"), true, PLATE, VehicleClass.CAR, 120)).isEmpty();
-        verify(sessions).startOfActiveSession(PLATE, Place.of(ZONE_ID, ZONE_ID));
+        verify(sessions).startOfActiveSession("SE", PLATE, Place.of(ZONE_ID, ZONE_ID));
     }
 
     @Test
@@ -349,15 +349,15 @@ class ViolationEvaluatorTest {
 
     @Test
     void overstayComesBeforeBoundary() {
-        when(sessions.startOfActiveSession(PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(500 * 60)));
+        when(sessions.startOfActiveSession("SE", PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(500 * 60)));
 
         assertThat(evaluate(spot("paid"), false, PLATE, VehicleClass.CAR, 120)).contains(ViolationType.OVERSTAY);
     }
 
     @Test
     void aWrongPermitComesBeforeOverstay() {
-        when(permits.holdsAll(anyString(), any(Place.class), any(), any())).thenReturn(false);
-        when(sessions.startOfActiveSession(PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(500 * 60)));
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(false);
+        when(sessions.startOfActiveSession("SE", PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(500 * 60)));
 
         assertThat(evaluate(spot("permit", "resident", 0), true, PLATE, VehicleClass.CAR, 120)).contains(ViolationType.WRONG_PERMIT);
         verifyNoInteractions(sessions);
@@ -405,5 +405,65 @@ class ViolationEvaluatorTest {
         withRules(Rules.rule().vehicles("truck").noParking().build());
 
         assertThat(evaluate(spot("ev"), true, PLATE, null, 0)).isEmpty();
+    }
+
+    // ---- the country of the plate, not of the zone (ADR 0025 D9) --------------------------------
+
+    /** A Norwegian car in a Swedish zone: the plate is {@code NO}, the zone {@code SE}. */
+    private Observation norwegianCarInSwedishZone(ParkingSpot spot, VehicleClass detected) {
+        return new Observation(zone(0), spot, true, PLATE, "NO", detected, NOW);
+    }
+
+    @Test
+    void theRegistryIsAskedWithTheCountryOfThePlateAndNotWithTheCountryOfTheZone() {
+        when(vehicles.lookup(PLATE, "NO")).thenReturn(Optional.of(new VehicleInfo(VehicleClass.CAR, Fuel.OTHER)));
+
+        Optional<ViolationType> found = evaluator.evaluate(norwegianCarInSwedishZone(spot("ev"), null));
+
+        assertThat(found).contains(ViolationType.WRONG_VEHICLE_TYPE);
+        verify(vehicles).lookup(PLATE, "NO");
+        verify(vehicles, never()).lookup(PLATE, "SE");
+    }
+
+    @Test
+    void theZoneCountryStillDecidesTheHolidayCalendar() {
+        withRules(Rules.rule().noParking().holidays(false).build());
+        when(holidays.isHoliday("SE", java.time.LocalDate.of(2026, 10, 12))).thenReturn(true);
+
+        // the zone is Swedish: its calendar applies, whatever country the plate has
+        assertThat(evaluator.evaluate(norwegianCarInSwedishZone(spot("paid"), VehicleClass.CAR))).isEmpty();
+        verify(holidays, never()).isHoliday(eq("NO"), any());
+    }
+
+    @Test
+    void aPermitOfTheSwedishPlateDoesNotCoverTheSameTextOnANorwegianPlate() {
+        Place place = Place.of(ZONE_ID, ZONE_ID);
+        when(permits.holdsAll("SE", PLATE, place, Set.of("resident"), NOW)).thenReturn(true);
+        when(permits.holdsAll("NO", PLATE, place, Set.of("resident"), NOW)).thenReturn(false);
+        ParkingSpot permitSpot = spot("permit", "resident", 0);
+
+        assertThat(evaluator.evaluate(new Observation(zone(0), permitSpot, true, PLATE, "SE", VehicleClass.CAR, NOW))).isEmpty();
+        assertThat(evaluator.evaluate(norwegianCarInSwedishZone(permitSpot, VehicleClass.CAR))).contains(ViolationType.WRONG_PERMIT);
+    }
+
+    @Test
+    void theSessionOfTheSwedishPlateIsNotTheSessionOfTheSameTextOnANorwegianPlate() {
+        Place place = Place.of(ZONE_ID, ZONE_ID);
+        when(sessions.startOfActiveSession("NO", PLATE, place)).thenReturn(Optional.of(NOW.minusSeconds(200 * 60)));
+        ZoneInfo limited = zone(120);
+
+        assertThat(evaluator.evaluate(new Observation(limited, spot("paid"), true, PLATE, "NO", VehicleClass.CAR, NOW)))
+                .contains(ViolationType.OVERSTAY);
+        // the same text as a Swedish plate has no session: it cannot be judged
+        assertThat(evaluator.evaluate(new Observation(limited, spot("paid"), true, PLATE, "SE", VehicleClass.CAR, NOW))).isEmpty();
+    }
+
+    @Test
+    void aPlateFromACountryWithoutARegistryIsJudgedOnWhatTheCameraSaw() {
+        // D10: the registry only enriches; "not found" for the country is an empty answer, the observation is still judged
+        when(vehicles.lookup(PLATE, "NO")).thenReturn(Optional.empty());
+
+        assertThat(evaluator.evaluate(norwegianCarInSwedishZone(spot("no_parking"), VehicleClass.CAR))).contains(ViolationType.NO_PARKING);
+        assertThat(evaluator.evaluate(norwegianCarInSwedishZone(spot("paid"), VehicleClass.CAR))).isEmpty();
     }
 }

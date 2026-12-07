@@ -42,32 +42,33 @@ class FineEvents {
     void issued(Fine fine, Violation violation, UUID owner, Instant at) {
         String zoneAddress = fine.getZoneId() == null ? null : zones.addressOf(fine.getZoneId()).orElse(null);
         publish(fine.getId(), RuleEvents.FINE_ISSUED,
-                new FineIssuedEvent(fine.getId(), violation.getId(), fine.getPlate(), owner, fine.getZoneId(), zoneAddress,
+                new FineIssuedEvent(fine.getId(), violation.getId(), fine.getPlate(), fine.getCountry(), owner, fine.getZoneId(), zoneAddress,
                         fine.getSiteId(), sites.addressOf(fine.getSiteId()).orElse(null), fine.getAmount(), fine.getCurrency(), at.toEpochMilli(),
                         violation.getViolationType(), fine.getSessionId()));
     }
 
     void paid(Fine fine, PaidMethod method, Instant at) {
         publish(fine.getId(), RuleEvents.FINE_PAID,
-                new FinePaidEvent(fine.getId(), fine.getPlate(), fine.getZoneId(), fine.getSiteId(), fine.getAmount(), fine.getCurrency(), method.wire(), at));
+                new FinePaidEvent(fine.getId(), fine.getPlate(), fine.getCountry(), fine.getZoneId(), fine.getSiteId(), fine.getAmount(),
+                        fine.getCurrency(), method.wire(), at));
     }
 
     void voided(Fine fine, Instant at) {
         publish(fine.getId(), RuleEvents.FINE_VOIDED,
-                new FineVoidedEvent(fine.getId(), fine.getPlate(), fine.getZoneId(), fine.getSiteId(), at));
+                new FineVoidedEvent(fine.getId(), fine.getPlate(), fine.getCountry(), fine.getZoneId(), fine.getSiteId(), at));
     }
 
     void disputed(Dispute dispute, Instant at) {
         publish(dispute.getFineId(), RuleEvents.FINE_DISPUTED,
-                new FineDisputedEvent(dispute.getId(), dispute.getFineId(), dispute.getPlate(), dispute.getZoneId(),
+                new FineDisputedEvent(dispute.getId(), dispute.getFineId(), dispute.getPlate(), dispute.getCountry(), dispute.getZoneId(),
                         dispute.getSiteId(), dispute.getChannel().wire(), at));
     }
 
     /** {@code userId} is the owner of the plate when known: the fine's own owner, else whoever has registered the plate now. */
     void disputeDecided(Dispute dispute, Fine fine, Instant at) {
-        UUID owner = fine.getUserId() != null ? fine.getUserId() : plateOwners.ownerOf(fine.getPlate()).orElse(null);
+        UUID owner = fine.getUserId() != null ? fine.getUserId() : plateOwners.ownerOf(fine.getCountry(), fine.getPlate()).orElse(null);
         publish(dispute.getFineId(), RuleEvents.FINE_DISPUTE_DECIDED,
-                new FineDisputeDecidedEvent(dispute.getId(), dispute.getFineId(), dispute.getPlate(), dispute.getZoneId(),
+                new FineDisputeDecidedEvent(dispute.getId(), dispute.getFineId(), dispute.getPlate(), dispute.getCountry(), dispute.getZoneId(),
                         dispute.getSiteId(), owner, dispute.getStatus().wire(), at, dispute.getDecisionNote()));
     }
 

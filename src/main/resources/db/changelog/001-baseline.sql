@@ -9,15 +9,20 @@
 -- sites, cameras and users are plain columns, the service that writes a row checks them where it matters. Deleting a spot or zone in
 -- parking-mapping-service therefore never touches the data here, rule-service reacts to `map.updated` (see MapEventListener).
 -- Inside this schema the foreign keys restrict: nothing here is deleted by a cascade, only by the retention job.
+--
+-- A plate carries its country of registration (ADR 0025 D9): every table that holds a plate has `country` (ISO 3166-1 alpha-2, upper case,
+-- default 'SE' for what existed before a plate carried one) next to `plate`, and everything that finds or de-duplicates by plate does so by
+-- (country, plate): the same text in two countries is two plates. `plate` stays the normalised text without a country prefix.
 
 -- changeset parkview:1-baseline
 -- Fines. A fine ends either paid or voided, never both (refunds are a separate flow). paid_at, paid_method, paid_by and voided_* are set
 -- together with paid and voided by the commands of Fine, the checks below say so. The retention job later clears plate, user_id, image_path
--- and void_reason of closed fines, which is why void_reason may be null on a voided fine. session_id is the parking session of
+-- and void_reason of closed fines (the country stays), which is why void_reason may be null on a voided fine. session_id is the parking session of
 -- session-service that was active at the place when the violation was detected (null when there was none; no foreign key across schemas).
 create table fines (
   id           uuid primary key default gen_random_uuid(),
   plate        text          not null,
+  country      text          not null default 'SE',
   site_id      text          not null,
   zone_id      text,
   reason       text          not null,
@@ -35,6 +40,8 @@ create table fines (
   voided_at    timestamptz,
   void_reason  text,
   voided_by    uuid,
+  constraint fines_country_check
+    check (country ~ '^[A-Z]{2}$'),
   constraint fines_reason_check
     check (reason in ('no_parking','overstay','wrong_permit','boundary_exceeded','wrong_vehicle_type')),
   constraint fines_paid_method_check
@@ -51,8 +58,8 @@ create table fines (
     check ((voided_at is null and void_reason is null and voided_by is null) or (voided_at is not null and voided_by is not null))
 );
 
--- the read API lists fines per plate, per site and per zone, newest first, paged: one index per access path
-create index fines_plate_issued_idx on fines (plate, issued_at desc);
+-- the read API lists fines per plate (with its country), per site and per zone, newest first, paged: one index per access path
+create index fines_plate_issued_idx on fines (country, plate, issued_at desc);
 create index fines_site_issued_idx  on fines (site_id, issued_at desc);
 create index fines_zone_issued_idx  on fines (zone_id, issued_at desc);
 
@@ -81,6 +88,7 @@ create index fine_actions_fine_at_idx on fine_actions (fine_id, at desc);
 create table fine_evidence (
   fine_id               uuid primary key references fines (id),
   plate                 text        not null,
+  country               text        not null default 'SE',
   site_id               text        not null,
   site_address          text,
   zone_id               text,
@@ -99,6 +107,7 @@ create table fine_evidence (
   min_confidence        numeric(5,4),
   decision_basis        text        not null default 'automatic',
   created_at            timestamptz not null default now(),
+  constraint fine_evidence_country_check check (country ~ '^[A-Z]{2}$'),
   constraint fine_evidence_decision_basis_check check (decision_basis in ('automatic')),
   constraint fine_evidence_violation_type_check
     check (violation_type in ('WRONG_PERMIT','BOUNDARY_EXCEEDED','OVERSTAY','NO_PARKING','WRONG_VEHICLE_TYPE'))
@@ -115,6 +124,7 @@ create table fine_disputes (
   id                  uuid primary key default gen_random_uuid(),
   fine_id             uuid        not null references fines (id) on delete restrict,
   plate               text        not null,
+  country             text        not null default 'SE',
   site_id             text        not null,
   zone_id             text,
   opened_by_user_id   uuid,
@@ -125,6 +135,7 @@ create table fine_disputes (
   decided_by_user_id  uuid,
   decided_at          timestamptz,
   decision_note       text,
+  constraint fine_disputes_country_check check (country ~ '^[A-Z]{2}$'),
   constraint fine_disputes_channel_check check (channel in ('driver','operator')),
   constraint fine_disputes_status_check check (status in ('open','upheld','voided','withdrawn')),
   constraint fine_disputes_decided_check check ((status = 'open') = (decided_at is null))
@@ -151,10 +162,11 @@ create table fine_public_lookups (
 create index fine_public_lookups_fine_at_idx on fine_public_lookups (fine_id, at desc);
 create index fine_public_lookups_at_idx on fine_public_lookups (at);
 
--- Permits that allow a plate to park in spots that require a given permit type. site_id null = every site, zone_id null = the whole site.
+-- Permits that allow a plate (of its country) to park in spots that require a given permit type. site_id null = every site, zone_id null = the whole site.
 create table plate_permits (
   id           uuid primary key default gen_random_uuid(),
   plate        text        not null,
+  country      text        not null default 'SE',
   permit_type  text        not null,
   site_id      text,
   zone_id      text,
@@ -162,10 +174,11 @@ create table plate_permits (
   valid_to     timestamptz,
   created_by   text        not null,
   created_at   timestamptz not null default now(),
+  constraint plate_permits_country_check check (country ~ '^[A-Z]{2}$'),
   constraint plate_permits_valid_range check (valid_to is null or valid_to > valid_from)
 );
 
-create index plate_permits_plate_idx on plate_permits (plate);
+create index plate_permits_plate_idx on plate_permits (country, plate);
 create index plate_permits_site_idx  on plate_permits (site_id);
 create index plate_permits_zone_idx  on plate_permits (zone_id);
 
@@ -182,6 +195,7 @@ create table spot_violations (
   site_id           text        not null,
   zone_id           text,
   plate             text        not null,
+  country           text        not null default 'SE',
   user_id           uuid,
   violation_type    text        not null,
   detected_at       timestamptz not null default now(),
@@ -198,6 +212,8 @@ create table spot_violations (
   -- set by the fine sweep when the fine cannot be issued (no site currency, no amount): not tried again before this time
   fining_retry_at   timestamptz,
   created_at        timestamptz not null default now(),
+  constraint spot_violations_country_check
+    check (country ~ '^[A-Z]{2}$'),
   constraint spot_violations_violation_type_check
     check (violation_type in ('WRONG_PERMIT','BOUNDARY_EXCEEDED','OVERSTAY','NO_PARKING','WRONG_VEHICLE_TYPE')),
   constraint spot_violations_resolution_reason_check
@@ -209,9 +225,9 @@ create table spot_violations (
 -- one fine per violation
 create unique index spot_violations_fine_uq on spot_violations (fine_id) where fine_id is not null;
 
--- at most one open violation per plate, spot and type, enforced by the database
+-- at most one open violation per plate (with its country), spot and type, enforced by the database
 create unique index spot_violations_open_uq
-  on spot_violations (plate, spot_id, violation_type)
+  on spot_violations (country, plate, spot_id, violation_type)
   where resolved_at is null and fine_issued_at is null;
 -- the sweeps and the read API only look at active violations
 create index spot_violations_active_idx
@@ -226,7 +242,7 @@ create index spot_violations_site_active_idx
 create index spot_violations_zone_active_idx
   on spot_violations (zone_id, detected_at desc)
   where resolved_at is null and fine_issued_at is null;
-create index spot_violations_plate_detected_idx on spot_violations (plate, detected_at desc);
+create index spot_violations_plate_detected_idx on spot_violations (country, plate, detected_at desc);
 -- the retention job deletes resolved violations without a fine, oldest first
 create index spot_violations_resolved_idx
   on spot_violations (resolved_at)
@@ -266,7 +282,8 @@ create index outbox_events_published_idx on outbox_events (published_at) where p
 -- changeset parkview:2-baseline-evidence-guard splitStatements:false
 -- Database-level guard (the application only ever inserts): any DELETE of an evidence row is rejected, whoever runs it, and so is any UPDATE
 -- except the one of the retention job: a transaction that switched the setting parkview.retention to on (set_config with is_local true) may
--- replace plate, image_paths and detection_ids, every other column must stay as it is. TRUNCATE is not covered on purpose (test clean-up and operations).
+-- replace plate, image_paths and detection_ids, every other column must stay as it is: the country of the plate is frozen with the rest
+-- (the retention job anonymises the plate text, never the country). TRUNCATE is not covered on purpose (test clean-up and operations).
 create function reject_fine_evidence_change() returns trigger language plpgsql as $$
 begin
   if tg_op = 'UPDATE'

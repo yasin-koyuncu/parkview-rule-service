@@ -63,25 +63,25 @@ class ViolationOpenerTest {
     void setUp() {
         opener = new ViolationOpener(violations, owners, sessions, new ViolationEvents(events, zones, sites), new FineHistory(fines),
                 TestFixtures.properties(), new EngineMetrics(registry), Clock.fixed(NOW, ZoneOffset.UTC), TestTransactions.template());
-        when(owners.ownerOf(anyString())).thenReturn(Optional.empty());
+        when(owners.ownerOf(anyString(), anyString())).thenReturn(Optional.empty());
         when(zones.addressOf(anyString())).thenReturn(Optional.empty());
         when(violations.saveAndFlush(any(Violation.class))).thenAnswer(inv -> {
             Violation v = inv.getArgument(0);
             ReflectionTestUtils.setField(v, "id", UUID.randomUUID());
             return v;
         });
-        when(violations.findRecentlyFinedIds(anyString(), any(), any(), any(), any(Pageable.class))).thenReturn(List.of());
+        when(violations.findRecentlyFinedIds(anyString(), anyString(), any(), any(), any(), any(Pageable.class))).thenReturn(List.of());
     }
 
     @Test
     void opensAViolationWithTheSpotsGraceAndPublishesCreated() {
         ParkingSpot spot = TestFixtures.spot("permit", "resident", 0, 45);
         UUID owner = UUID.randomUUID();
-        when(owners.ownerOf(PLATE)).thenReturn(Optional.of(owner));
+        when(owners.ownerOf("SE", PLATE)).thenReturn(Optional.of(owner));
         when(zones.addressOf(ZONE)).thenReturn(Optional.of("Storgatan 1"));
-        when(violations.findActive(PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
 
-        opener.confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1");
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1");
 
         ArgumentCaptor<Violation> saved = ArgumentCaptor.forClass(Violation.class);
         verify(violations).saveAndFlush(saved.capture());
@@ -111,10 +111,10 @@ class ViolationOpenerTest {
     void aViolationOpenedWhileASessionIsActiveCarriesItsIdOnTheRowAndTheEvent() {
         ParkingSpot spot = TestFixtures.spot("permit", "resident", 0, 45);
         UUID sessionId = UUID.randomUUID();
-        when(sessions.idOfActiveSession(PLATE, spot.place())).thenReturn(Optional.of(sessionId));
-        when(violations.findActive(PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        when(sessions.idOfActiveSession("SE", PLATE, spot.place())).thenReturn(Optional.of(sessionId));
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
 
-        opener.confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1");
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1");
 
         ArgumentCaptor<Violation> saved = ArgumentCaptor.forClass(Violation.class);
         verify(violations).saveAndFlush(saved.capture());
@@ -126,12 +126,56 @@ class ViolationOpenerTest {
     }
 
     @Test
+    void theSameTextOnAPlateOfAnotherCountryIsAnotherViolationWithItsOwnOwnerAndSession() {
+        ParkingSpot spot = TestFixtures.spot("permit", "resident", 0, 45);
+        UUID norwegianOwner = UUID.randomUUID();
+        UUID norwegianSession = UUID.randomUUID();
+        Violation swedish = Violation.open(spot.id(), spot.siteId(), spot.zoneId(), PLATE, "SE", null, ViolationType.WRONG_PERMIT, NOW, NOW,
+                null, null);
+        ReflectionTestUtils.setField(swedish, "id", UUID.randomUUID());
+        // the Swedish car is already in violation in this spot; the Norwegian one with the same text is not
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.of(swedish));
+        when(violations.findActive("NO", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        when(owners.ownerOf("NO", PLATE)).thenReturn(Optional.of(norwegianOwner));
+        when(sessions.idOfActiveSession("NO", PLATE, spot.place())).thenReturn(Optional.of(norwegianSession));
+
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "NO", PLATE, "cam-1");
+
+        ArgumentCaptor<Violation> saved = ArgumentCaptor.forClass(Violation.class);
+        verify(violations).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getCountry()).isEqualTo("NO");
+        assertThat(saved.getValue().getPlate()).isEqualTo(PLATE);
+        assertThat(saved.getValue().getUserId()).isEqualTo(norwegianOwner);
+        assertThat(saved.getValue().getSessionId()).isEqualTo(norwegianSession);
+        verify(owners, never()).ownerOf(eq("SE"), anyString());
+        ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+        verify(events).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), any(UUID.class), eq(RuleEvents.VIOLATION_TOPIC),
+                eq("violation.created"), payload.capture());
+        ViolationCreatedEvent event = (ViolationCreatedEvent) payload.getValue();
+        assertThat(event.plate()).isEqualTo(PLATE);
+        assertThat(event.country()).isEqualTo("NO");
+    }
+
+    @Test
+    void aSwedishViolationIsPublishedWithCountrySE() {
+        ParkingSpot spot = TestFixtures.spot("permit", "resident", 0, 45);
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1");
+
+        ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+        verify(events).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), any(UUID.class), eq(RuleEvents.VIOLATION_TOPIC),
+                eq("violation.created"), payload.capture());
+        assertThat(((ViolationCreatedEvent) payload.getValue()).country()).isEqualTo("SE");
+    }
+
+    @Test
     void graceFallsBackToTheConfiguredDefaultsPerType() {
         ParkingSpot spot = TestFixtures.spot("paid", null, null, null);
-        when(violations.findActive(anyString(), any(), any())).thenReturn(Optional.empty());
+        when(violations.findActive(anyString(), anyString(), any(), any())).thenReturn(Optional.empty());
 
         for (ViolationType type : ViolationType.values()) {
-            opener.confirm(spot, type, PLATE, "cam-1");
+            opener.confirm(spot, type, "SE", PLATE, "cam-1");
         }
 
         ArgumentCaptor<Violation> saved = ArgumentCaptor.forClass(Violation.class);
@@ -149,11 +193,11 @@ class ViolationOpenerTest {
     @Test
     void theSpotsOwnGraceOnlyOverridesPermitAndBoundaryViolations() {
         ParkingSpot spot = TestFixtures.spot("paid", null, 7, 45);
-        when(violations.findActive(anyString(), any(), any())).thenReturn(Optional.empty());
+        when(violations.findActive(anyString(), anyString(), any(), any())).thenReturn(Optional.empty());
 
-        opener.confirm(spot, ViolationType.BOUNDARY_EXCEEDED, PLATE, "cam-1");
-        opener.confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1");
-        opener.confirm(spot, ViolationType.NO_PARKING, PLATE, "cam-1");
+        opener.confirm(spot, ViolationType.BOUNDARY_EXCEEDED, "SE", PLATE, "cam-1");
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1");
+        opener.confirm(spot, ViolationType.NO_PARKING, "SE", PLATE, "cam-1");
 
         ArgumentCaptor<Violation> saved = ArgumentCaptor.forClass(Violation.class);
         verify(violations, org.mockito.Mockito.times(3)).saveAndFlush(saved.capture());
@@ -164,9 +208,9 @@ class ViolationOpenerTest {
     @Test
     void everyNewViolationIsCountedByType() {
         ParkingSpot spot = TestFixtures.spot("ev", null, 0, 0);
-        when(violations.findActive(anyString(), any(), any())).thenReturn(Optional.empty());
+        when(violations.findActive(anyString(), anyString(), any(), any())).thenReturn(Optional.empty());
 
-        opener.confirm(spot, ViolationType.WRONG_VEHICLE_TYPE, PLATE, "cam-1");
+        opener.confirm(spot, ViolationType.WRONG_VEHICLE_TYPE, "SE", PLATE, "cam-1");
 
         assertThat(registry.counter("ruleengine.violations.created", "type", "WRONG_VEHICLE_TYPE").count()).isEqualTo(1.0);
         assertThat(registry.counter("ruleengine.violations.created", "type", "OVERSTAY").count()).isZero();
@@ -176,9 +220,9 @@ class ViolationOpenerTest {
     void aReConfirmedViolationIsNotCountedAgain() {
         ParkingSpot spot = TestFixtures.spot("paid", null, 0, 0);
         Violation old = TestFixtures.violation(ViolationType.OVERSTAY, NOW.minusSeconds(120), NOW.plusSeconds(600));
-        when(violations.findActive(PLATE, spot.id(), ViolationType.OVERSTAY)).thenReturn(Optional.of(old));
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.OVERSTAY)).thenReturn(Optional.of(old));
 
-        opener.confirm(spot, ViolationType.OVERSTAY, PLATE, "cam-1");
+        opener.confirm(spot, ViolationType.OVERSTAY, "SE", PLATE, "cam-1");
 
         assertThat(registry.counter("ruleengine.violations.created", "type", "OVERSTAY").count()).isZero();
         verify(violations).touch(old.getId(), NOW);
@@ -188,17 +232,17 @@ class ViolationOpenerTest {
     void anExistingActiveViolationIsOnlyTouchedWhenTheLastWriteIsOldEnough() {
         ParkingSpot spot = TestFixtures.spot("permit", "resident", 0, 0);
         Violation fresh = TestFixtures.violation(ViolationType.WRONG_PERMIT, NOW.minusSeconds(5), NOW.plusSeconds(600));
-        when(violations.findActive(PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.of(fresh));
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.of(fresh));
 
-        opener.confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1");
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1");
 
         verify(violations, never()).touch(any(), any());
         verify(violations, never()).saveAndFlush(any());
 
         Violation old = TestFixtures.violation(ViolationType.WRONG_PERMIT, NOW.minusSeconds(120), NOW.plusSeconds(600));
-        when(violations.findActive(PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.of(old));
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.of(old));
 
-        opener.confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1");
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1");
 
         verify(violations).touch(old.getId(), NOW);
         verify(violations, never()).saveAndFlush(any());
@@ -209,11 +253,11 @@ class ViolationOpenerTest {
     void aVehicleThatWasAlreadyFinedAndIsStillThereDoesNotGetASecondViolation() {
         ParkingSpot spot = TestFixtures.spot("permit", "resident", 0, 0);
         UUID finedId = UUID.randomUUID();
-        when(violations.findActive(PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
-        when(violations.findRecentlyFinedIds(eq(PLATE), eq(spot.id()), eq(ViolationType.WRONG_PERMIT),
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        when(violations.findRecentlyFinedIds(eq("SE"), eq(PLATE), eq(spot.id()), eq(ViolationType.WRONG_PERMIT),
                 eq(NOW.minus(Duration.ofMinutes(15))), any(Pageable.class))).thenReturn(List.of(finedId));
 
-        opener.confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1");
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1");
 
         verify(violations).touch(finedId, NOW);
         verify(violations, never()).saveAndFlush(any());
@@ -224,12 +268,12 @@ class ViolationOpenerTest {
     void aLostInsertRaceIsTreatedAsAlreadyExisting() {
         ParkingSpot spot = TestFixtures.spot("permit", "resident", 0, 0);
         Violation winner = TestFixtures.violation(ViolationType.WRONG_PERMIT, NOW, NOW.plusSeconds(600));
-        when(violations.findActive(PLATE, spot.id(), ViolationType.WRONG_PERMIT))
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT))
                 .thenReturn(Optional.empty())
                 .thenReturn(Optional.of(winner));
         when(violations.saveAndFlush(any(Violation.class))).thenThrow(new DataIntegrityViolationException("duplicate key"));
 
-        opener.confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1");
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1");
 
         verifyNoInteractions(events);
     }
@@ -237,10 +281,10 @@ class ViolationOpenerTest {
     @Test
     void anIntegrityErrorThatIsNotADuplicateIsNotSwallowed() {
         ParkingSpot spot = TestFixtures.spot("permit", "resident", 0, 0);
-        when(violations.findActive(PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
         when(violations.saveAndFlush(any(Violation.class))).thenThrow(new DataIntegrityViolationException("fk violation"));
 
-        assertThatThrownBy(() -> opener.confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1"))
+        assertThatThrownBy(() -> opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1"))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -248,9 +292,9 @@ class ViolationOpenerTest {
     void anOldObservationStartsItsGraceAtThePointItWasMadeNotAtProcessingTime() {
         ParkingSpot spot = TestFixtures.spot("permit", "resident", null, 45);
         Instant seen = NOW.minus(Duration.ofMinutes(8));
-        when(violations.findActive(PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
 
-        opener.confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1", null, seen);
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", null, seen);
 
         ArgumentCaptor<Violation> saved = ArgumentCaptor.forClass(Violation.class);
         verify(violations).saveAndFlush(saved.capture());
@@ -263,10 +307,10 @@ class ViolationOpenerTest {
     void aReConfirmationWithAnOldTimeNeverMovesLastSeenForwardToNow() {
         ParkingSpot spot = TestFixtures.spot("permit", "resident", null, null);
         Violation active = TestFixtures.violation(ViolationType.WRONG_PERMIT, NOW.minusSeconds(900), NOW.plusSeconds(600));
-        when(violations.findActive(PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.of(active));
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.of(active));
         Instant seen = NOW.minus(Duration.ofMinutes(5));
 
-        opener.confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1", null, seen);
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", null, seen);
 
         verify(violations).touch(active.getId(), seen);
         verify(violations, never()).touch(active.getId(), NOW);
@@ -275,11 +319,11 @@ class ViolationOpenerTest {
     @Test
     void aFineOfTheSamePlateZoneAndReasonWithinTheBlockWindowBlocksANewViolationWhateverTheSpot() {
         ParkingSpot spot = TestFixtures.spot("permit", "resident", null, null);
-        when(violations.findActive(PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
-        when(fines.existsByPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual(PLATE, ZONE, ViolationType.WRONG_PERMIT,
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        when(fines.existsByCountryAndPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("SE", PLATE, ZONE, ViolationType.WRONG_PERMIT,
                 NOW.minus(Duration.ofHours(6)))).thenReturn(true);
 
-        opener.confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1", null, NOW);
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", null, NOW);
 
         verify(violations, never()).saveAndFlush(any());
         verifyNoInteractions(events);
@@ -288,9 +332,9 @@ class ViolationOpenerTest {
     @Test
     void withoutARecentFineANewViolationIsOpenedAsBefore() {
         ParkingSpot spot = TestFixtures.spot("permit", "resident", null, null);
-        when(violations.findActive(PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
 
-        opener.confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1", null, NOW);
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", null, NOW);
 
         verify(violations).saveAndFlush(any(Violation.class));
     }

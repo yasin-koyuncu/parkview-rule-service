@@ -86,7 +86,7 @@ class FineControllerTest {
 
     @Test
     void fineJsonHasExactlyTheDocumentedFieldsAndNeverTheOwner() throws Exception {
-        when(fineService.byPlate(eq("ABC123"), eq(false), any())).thenReturn(page(fine));
+        when(fineService.byPlate(eq("SE"), eq("ABC123"), eq(false), any())).thenReturn(page(fine));
 
         mvc.perform(get("/api/v1/fines/plate/ABC123").with(user("driver", List.of("ABC123"), List.of())))
                 .andExpect(status().isOk())
@@ -106,12 +106,13 @@ class FineControllerTest {
                 .andExpect(jsonPath("$[0].disputed").value(false))
                 .andExpect(jsonPath("$[0].disputeStatus").value(nullValue()))
                 .andExpect(jsonPath("$[0].userId").doesNotExist())
-                .andExpect(jsonPath("$[0].length()").value(15));
+                .andExpect(jsonPath("$[0].country").value("SE"))
+                .andExpect(jsonPath("$[0].length()").value(16));
     }
 
     @Test
     void listItemsCarryTheDisputeStateOfTheirFine() throws Exception {
-        when(fineService.byPlate(eq("ABC123"), eq(false), any())).thenReturn(page(fine));
+        when(fineService.byPlate(eq("SE"), eq("ABC123"), eq(false), any())).thenReturn(page(fine));
         when(fineService.disputeStatusesOf(any())).thenReturn(Map.of(fine.getId(), DisputeStatus.OPEN));
 
         mvc.perform(get("/api/v1/fines/plate/ABC123").with(user("driver", List.of("ABC123"), List.of())))
@@ -139,7 +140,8 @@ class FineControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reason").value("wrong_permit"))
                 .andExpect(jsonPath("$.userId").doesNotExist())
-                .andExpect(jsonPath("$.length()").value(15));
+                .andExpect(jsonPath("$.country").value("SE"))
+                .andExpect(jsonPath("$.length()").value(16));
     }
 
     // ---- GET /plate/{plate} ----
@@ -155,7 +157,7 @@ class FineControllerTest {
 
     @Test
     void driverReadsOwnPlateWhichIsNormalisedAndNeverAnotherOne() throws Exception {
-        when(fineService.byPlate(eq("ABC123"), eq(false), any())).thenReturn(page(fine));
+        when(fineService.byPlate(eq("SE"), eq("ABC123"), eq(false), any())).thenReturn(page(fine));
 
         mvc.perform(get("/api/v1/fines/plate/abc-123").with(user("driver", List.of("ABC 123"), List.of())))
                 .andExpect(status().isOk())
@@ -165,13 +167,75 @@ class FineControllerTest {
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"));
         mvc.perform(get("/api/v1/fines/plate/XYZ999").with(userWithoutClaim("driver", List.of("ABC123"), List.of())))
                 .andExpect(status().isForbidden());
-        verify(fineService, never()).byPlate(eq("XYZ999"), eq(false), any());
+        verify(fineService, never()).byPlate(eq("SE"), eq("XYZ999"), eq(false), any());
+    }
+
+    @Test
+    void aDriverOwnsAPlateInItsCountryOnlyNotTheSameTextInAnother() throws Exception {
+        when(fineService.byPlate(eq("NO"), eq("ABC123"), eq(false), any())).thenReturn(page());
+        when(fineService.byPlate(eq("SE"), eq("ABC123"), eq(false), any())).thenReturn(page(fine));
+        var swedishDriver = user("driver", List.of("ABC123"), List.of());
+        var norwegianDriver = user("driver", List.of("NO:ABC123"), List.of());
+
+        // the Swedish ABC123 is not the Norwegian one, and the other way round; no country means SE
+        mvc.perform(get("/api/v1/fines/plate/ABC123?country=NO").with(swedishDriver)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/fines/plate/ABC123").with(norwegianDriver)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/fines/plate/ABC123?country=SE").with(norwegianDriver)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/fines/plate/ABC123?country=NO").with(norwegianDriver)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/fines/plate/ABC123?country=SE").with(swedishDriver))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].country").value("SE"));
+        verify(fineService, times(1)).byPlate(eq("NO"), eq("ABC123"), eq(false), any());
+        verify(fineService, times(1)).byPlate(eq("SE"), eq("ABC123"), eq(false), any());
+    }
+
+    @Test
+    void aPlateThatIsInTheListOfADriverWithTwoCountriesIsReadInBoth() throws Exception {
+        when(fineService.byPlate(any(), eq("ABC123"), eq(false), any())).thenReturn(page());
+        var driver = user("driver", List.of("ABC123", "NO:ABC123"), List.of());
+
+        mvc.perform(get("/api/v1/fines/plate/ABC123").with(driver)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/fines/plate/ABC123?country=NO").with(driver)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/fines/plate/ABC123?country=DK").with(driver)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void staffAsksForAPlateOfACountryAndGetsThatCountrysFines() throws Exception {
+        when(fineService.byPlate(eq("NO"), eq("AB12345"), eq(false), any())).thenReturn(page());
+        when(fineService.byPlateInSites(eq("NO"), eq("AB12345"), eq(false), eq(List.of("z1")), any())).thenReturn(page());
+
+        mvc.perform(get("/api/v1/fines/plate/ab-12345?country=NO").with(user("admin", List.of(), List.of()))).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/fines/plate/AB12345?country=NO").with(user("operator", List.of(), List.of("z1")))).andExpect(status().isOk());
+
+        verify(fineService).byPlate(eq("NO"), eq("AB12345"), eq(false), any());
+        verify(fineService).byPlateInSites(eq("NO"), eq("AB12345"), eq(false), eq(List.of("z1")), any());
+    }
+
+    @Test
+    void aCountryThatIsNoCountryCodeIsABadRequest() throws Exception {
+        for (String bad : List.of("NOR", "N", "1A", "S-")) {
+            mvc.perform(get("/api/v1/fines/plate/ABC123?country=" + bad).with(user("admin", List.of(), List.of())))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith("application/problem+json"));
+        }
+        verify(fineService, never()).byPlate(any(), any(), anyBoolean(), any());
+    }
+
+    @Test
+    void aLowerCaseCountryIsReadAsUpperCaseAndABlankOneAsSE() throws Exception {
+        when(fineService.byPlate(any(), eq("ABC123"), eq(false), any())).thenReturn(page());
+
+        mvc.perform(get("/api/v1/fines/plate/ABC123?country=no").with(user("admin", List.of(), List.of()))).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/fines/plate/ABC123?country=").with(user("admin", List.of(), List.of()))).andExpect(status().isOk());
+
+        verify(fineService).byPlate(eq("NO"), eq("ABC123"), eq(false), any());
+        verify(fineService).byPlate(eq("SE"), eq("ABC123"), eq(false), any());
     }
 
     @Test
     void staffWithViolationReadMayAskForAnyPlateButOperatorsOnlySeeTheirZones() throws Exception {
-        when(fineService.byPlate(eq("XYZ999"), eq(false), any())).thenReturn(page());
-        when(fineService.byPlateInSites(eq("XYZ999"), eq(false), eq(List.of("z1")), any())).thenReturn(page());
+        when(fineService.byPlate(eq("SE"), eq("XYZ999"), eq(false), any())).thenReturn(page());
+        when(fineService.byPlateInSites(eq("SE"), eq("XYZ999"), eq(false), eq(List.of("z1")), any())).thenReturn(page());
 
         for (var allowed : List.of(user("admin", List.of(), List.of()), token("admin", List.of("violation:read"), List.of(), List.of()))) {
             mvc.perform(get("/api/v1/fines/plate/XYZ999").with(allowed)).andExpect(status().isOk());
@@ -180,32 +244,32 @@ class FineControllerTest {
                 userWith("operator", List.of("violation:read"), List.of(), List.of("z1")))) {
             mvc.perform(get("/api/v1/fines/plate/XYZ999").with(allowed)).andExpect(status().isOk());
         }
-        verify(fineService, times(2)).byPlate(eq("XYZ999"), eq(false), any());
-        verify(fineService, times(2)).byPlateInSites(eq("XYZ999"), eq(false), eq(List.of("z1")), any());
+        verify(fineService, times(2)).byPlate(eq("SE"), eq("XYZ999"), eq(false), any());
+        verify(fineService, times(2)).byPlateInSites(eq("SE"), eq("XYZ999"), eq(false), eq(List.of("z1")), any());
     }
 
     @Test
     void anOperatorOfAnotherZoneAsksForAPlateWithAFineElsewhereAndGetsNothing() throws Exception {
         // the service is asked for the zones of the caller only; the fine of zone z1 is not among the answer
-        when(fineService.byPlateInSites(eq("ABC123"), eq(false), eq(List.of("z2")), any())).thenReturn(page());
-        when(fineService.byPlate(eq("ABC123"), eq(false), any())).thenReturn(page(fine));
+        when(fineService.byPlateInSites(eq("SE"), eq("ABC123"), eq(false), eq(List.of("z2")), any())).thenReturn(page());
+        when(fineService.byPlate(eq("SE"), eq("ABC123"), eq(false), any())).thenReturn(page(fine));
 
         mvc.perform(get("/api/v1/fines/plate/ABC123").with(user("operator", List.of(), List.of("z2"))))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Total-Count", "0"))
                 .andExpect(content().json("[]"));
-        verify(fineService, never()).byPlate(any(), anyBoolean(), any());
+        verify(fineService, never()).byPlate(any(), any(), anyBoolean(), any());
         // an operator without zones is limited to none
-        when(fineService.byPlateInSites(eq("ABC123"), eq(false), eq(List.of()), any())).thenReturn(page());
+        when(fineService.byPlateInSites(eq("SE"), eq("ABC123"), eq(false), eq(List.of()), any())).thenReturn(page());
         mvc.perform(get("/api/v1/fines/plate/ABC123").with(user("operator", List.of(), List.of())))
                 .andExpect(status().isOk());
-        verify(fineService).byPlateInSites(eq("ABC123"), eq(false), eq(List.of()), any());
+        verify(fineService).byPlateInSites(eq("SE"), eq("ABC123"), eq(false), eq(List.of()), any());
     }
 
     @Test
     void theSnapshotKeyIsForCallersWithViolationReadAndNeverForDrivers() throws Exception {
-        when(fineService.byPlateInSites(eq("ABC123"), eq(false), eq(List.of("z1")), any())).thenReturn(page(fine));
-        when(fineService.byPlate(eq("ABC123"), eq(false), any())).thenReturn(page(fine));
+        when(fineService.byPlateInSites(eq("SE"), eq("ABC123"), eq(false), eq(List.of("z1")), any())).thenReturn(page(fine));
+        when(fineService.byPlate(eq("SE"), eq("ABC123"), eq(false), any())).thenReturn(page(fine));
         when(fineService.get(fine.getId())).thenReturn(fine);
 
         mvc.perform(get("/api/v1/fines/plate/ABC123").with(user("operator", List.of(), List.of("z1"))))
@@ -226,13 +290,13 @@ class FineControllerTest {
                 userWithoutClaim("admin", List.of(), List.of()), user("hacker", List.of("ABC123"), List.of()))) {
             mvc.perform(get("/api/v1/fines/plate/ABC123").with(denied)).andExpect(status().isForbidden());
         }
-        verify(fineService, never()).byPlate(any(), anyBoolean(), any());
-        verify(fineService, never()).byPlateInSites(any(), anyBoolean(), any(), any());
+        verify(fineService, never()).byPlate(any(), any(), anyBoolean(), any());
+        verify(fineService, never()).byPlateInSites(any(), any(), anyBoolean(), any(), any());
     }
 
     @Test
     void plateListIsNewestFirstAndBounded() throws Exception {
-        when(fineService.byPlate(eq("ABC123"), eq(false), any())).thenReturn(page());
+        when(fineService.byPlate(eq("SE"), eq("ABC123"), eq(false), any())).thenReturn(page());
 
         mvc.perform(get("/api/v1/fines/plate/ABC123?page=-3&size=100000").with(user("admin", List.of(), List.of())))
                 .andExpect(status().isOk());
@@ -241,10 +305,10 @@ class FineControllerTest {
         mvc.perform(get("/api/v1/fines/plate/ABC123").with(user("admin", List.of(), List.of())))
                 .andExpect(status().isOk());
 
-        verify(fineService).byPlate(eq("ABC123"), eq(false), argThat((Pageable p) -> p.getPageSize() == 500 && p.getPageNumber() == 0
+        verify(fineService).byPlate(eq("SE"), eq("ABC123"), eq(false), argThat((Pageable p) -> p.getPageSize() == 500 && p.getPageNumber() == 0
                 && p.getSort().getOrderFor("issuedAt").isDescending()));
-        verify(fineService).byPlate(eq("ABC123"), eq(false), argThat((Pageable p) -> p.getPageSize() == 1));
-        verify(fineService).byPlate(eq("ABC123"), eq(false), argThat((Pageable p) -> p.getPageSize() == 100));
+        verify(fineService).byPlate(eq("SE"), eq("ABC123"), eq(false), argThat((Pageable p) -> p.getPageSize() == 1));
+        verify(fineService).byPlate(eq("SE"), eq("ABC123"), eq(false), argThat((Pageable p) -> p.getPageSize() == 100));
     }
 
     @Test
@@ -255,7 +319,7 @@ class FineControllerTest {
         Fine voided = Fine.issue(Violation.open(UUID.randomUUID(), "z1", "z1", "ABC123", OWNER, ViolationType.NO_PARKING, T, T),
                 new BigDecimal("900"), "SEK", OWNER, T);
         voided.voidFine(T.plusSeconds(120), "misread plate", null);
-        when(fineService.byPlateInSites(eq("ABC123"), eq(true), eq(List.of("z1")), any())).thenReturn(page(paid, voided));
+        when(fineService.byPlateInSites(eq("SE"), eq("ABC123"), eq(true), eq(List.of("z1")), any())).thenReturn(page(paid, voided));
 
         mvc.perform(get("/api/v1/fines/plate/ABC123?includeVoided=true").with(user("operator", List.of(), List.of("z1"))))
                 .andExpect(status().isOk())
@@ -272,8 +336,8 @@ class FineControllerTest {
 
     @Test
     void plateListLeavesOutVoidedFinesUnlessStaffAsksForThem() throws Exception {
-        when(fineService.byPlate(any(), anyBoolean(), any())).thenReturn(page());
-        when(fineService.byPlateInSites(any(), anyBoolean(), any(), any())).thenReturn(page());
+        when(fineService.byPlate(any(), any(), anyBoolean(), any())).thenReturn(page());
+        when(fineService.byPlateInSites(any(), any(), anyBoolean(), any(), any())).thenReturn(page());
 
         mvc.perform(get("/api/v1/fines/plate/ABC123").with(user("operator", List.of(), List.of("z1")))).andExpect(status().isOk());
         mvc.perform(get("/api/v1/fines/plate/ABC123?includeVoided=true").with(user("operator", List.of(), List.of("z1"))))
@@ -287,10 +351,10 @@ class FineControllerTest {
                 .andExpect(status().isBadRequest());
 
         // default listing and the driver (flag ignored) leave voided fines out; both staff calls include them
-        verify(fineService).byPlate(eq("ABC123"), eq(false), any());                    // the driver
-        verify(fineService).byPlate(eq("ABC123"), eq(true), any());                     // the admin
-        verify(fineService).byPlateInSites(eq("ABC123"), eq(false), any(), any());      // operator, default listing
-        verify(fineService).byPlateInSites(eq("ABC123"), eq(true), any(), any());       // operator, asked for voided
+        verify(fineService).byPlate(eq("SE"), eq("ABC123"), eq(false), any());                    // the driver
+        verify(fineService).byPlate(eq("SE"), eq("ABC123"), eq(true), any());                     // the admin
+        verify(fineService).byPlateInSites(eq("SE"), eq("ABC123"), eq(false), any(), any());      // operator, default listing
+        verify(fineService).byPlateInSites(eq("SE"), eq("ABC123"), eq(true), any(), any());       // operator, asked for voided
     }
 
     @Test

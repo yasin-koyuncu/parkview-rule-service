@@ -59,21 +59,27 @@ public class FineQueryService {
         return actions.findByFineId(fineId, pageable);
     }
 
-    /** @param includeVoided false (the default of the API) leaves out voided fines */
-    public Page<Fine> byPlate(String plate, boolean includeVoided, Pageable pageable) {
-        return includeVoided ? fines.findByPlate(plate, pageable) : fines.findByPlateAndVoidedAtIsNull(plate, pageable);
+    /**
+     * The fines of a plate with its registration country (ADR 0025 D9): the same text in another country is another plate.
+     *
+     * @param includeVoided false (the default of the API) leaves out voided fines
+     */
+    public Page<Fine> byPlate(String country, String plate, boolean includeVoided, Pageable pageable) {
+        return includeVoided
+                ? fines.findByCountryAndPlate(country, plate, pageable)
+                : fines.findByCountryAndPlateAndVoidedAtIsNull(country, plate, pageable);
     }
 
     /**
      * Same, limited to the given sites (an operator): a plate with fines at other sites shows none of them. No sites, no fines.
      */
-    public Page<Fine> byPlateInSites(String plate, boolean includeVoided, List<String> siteIds, Pageable pageable) {
+    public Page<Fine> byPlateInSites(String country, String plate, boolean includeVoided, List<String> siteIds, Pageable pageable) {
         if (siteIds.isEmpty()) {
             return Page.empty(pageable);
         }
         return includeVoided
-                ? fines.findByPlateAndSiteIdIn(plate, siteIds, pageable)
-                : fines.findByPlateAndSiteIdInAndVoidedAtIsNull(plate, siteIds, pageable);
+                ? fines.findByCountryAndPlateAndSiteIdIn(country, plate, siteIds, pageable)
+                : fines.findByCountryAndPlateAndSiteIdInAndVoidedAtIsNull(country, plate, siteIds, pageable);
     }
 
     /**

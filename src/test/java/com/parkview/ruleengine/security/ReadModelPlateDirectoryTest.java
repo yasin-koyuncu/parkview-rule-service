@@ -37,6 +37,12 @@ class ReadModelPlateDirectoryTest {
         return view;
     }
 
+    private static PlateOwnerView view(String plate, String country) {
+        PlateOwnerView view = view(plate);
+        ReflectionTestUtils.setField(view, "country", country);
+        return view;
+    }
+
     private static PlateOwnerView newView() {
         return org.springframework.beans.BeanUtils.instantiateClass(PlateOwnerView.class);
     }
@@ -46,6 +52,44 @@ class ReadModelPlateDirectoryTest {
         when(repository.findByUserId(USER)).thenReturn(List.of(view("abc-123"), view("XYZ 999")));
 
         assertThat(directory.platesOf(USER.toString())).containsExactlyInAnyOrder("ABC123", "XYZ999");
+    }
+
+    @Test
+    void theKeysCarryTheCountryOfEachPlate() {
+        when(repository.findByUserId(USER)).thenReturn(List.of(view("abc-123", "SE"), view("XYZ 999", "NO")));
+
+        assertThat(directory.countryPlateKeysOf(USER.toString())).containsExactlyInAnyOrder("SE:ABC123", "NO:XYZ999");
+        assertThat(directory.platesOf(USER.toString())).containsExactlyInAnyOrder("ABC123", "XYZ999");
+    }
+
+    @Test
+    void theSameTextInTwoCountriesIsTwoKeysAndOnePlateText() {
+        when(repository.findByUserId(USER)).thenReturn(List.of(view("ABC123", "SE"), view("ABC123", "NO")));
+
+        assertThat(directory.countryPlateKeysOf(USER.toString())).containsExactlyInAnyOrder("SE:ABC123", "NO:ABC123");
+    }
+
+    @Test
+    void aRowWithoutACountryIsASwedishPlate() {
+        when(repository.findByUserId(USER)).thenReturn(List.of(view("ABC123"), view("DEF456", " ")));
+
+        assertThat(directory.countryPlateKeysOf(USER.toString())).containsExactlyInAnyOrder("SE:ABC123", "SE:DEF456");
+    }
+
+    @Test
+    void theKeysAndThePlatesAreReadOncePerEntry() {
+        when(repository.findByUserId(USER)).thenReturn(List.of(view("ABC123", "NO")));
+
+        directory.platesOf(USER.toString());
+        directory.countryPlateKeysOf(USER.toString());
+
+        verify(repository, times(1)).findByUserId(USER);
+    }
+
+    @Test
+    void aUserIdThatIsNoUuidHasNoKeys() {
+        assertThat(directory.countryPlateKeysOf("not-a-uuid")).isEmpty();
+        assertThat(directory.countryPlateKeysOf(null)).isEmpty();
     }
 
     @Test

@@ -36,7 +36,7 @@ class FineAccess {
             return forStaff(fineId, user);
         }
         Fine fine = fines.get(fineId);
-        if (!accessPolicy.canAccessPlate(user, fine.getPlate())) {
+        if (!accessPolicy.canAccessPlate(user, fine.getCountry(), fine.getPlate())) {
             throw new ResourceNotFoundException("Fine", fineId);
         }
         return fine;

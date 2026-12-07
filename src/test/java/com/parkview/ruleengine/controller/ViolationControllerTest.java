@@ -141,7 +141,7 @@ class ViolationControllerTest {
 
     @Test
     void driverMayReadOnlyOwnPlateAndPlateIsNormalised() throws Exception {
-        when(violationQuery.byPlate(eq("ABC123"), any())).thenReturn(new PageImpl<>(List.of(violation)));
+        when(violationQuery.byPlate(eq("SE"), eq("ABC123"), any())).thenReturn(new PageImpl<>(List.of(violation)));
 
         mvc.perform(get("/api/v1/violations/plate/abc-123").with(user("driver", List.of("ABC 123"), List.of())))
                 .andExpect(status().isOk())
@@ -151,11 +151,41 @@ class ViolationControllerTest {
     }
 
     @Test
+    void aDriverOwnsAPlateInItsCountryOnlyNotTheSameTextInAnother() throws Exception {
+        when(violationQuery.byPlate(eq("NO"), eq("ABC123"), any())).thenReturn(new PageImpl<>(List.of()));
+        when(violationQuery.byPlate(eq("SE"), eq("ABC123"), any())).thenReturn(new PageImpl<>(List.of(violation)));
+        var swedishDriver = user("driver", List.of("ABC123"), List.of());
+        var norwegianDriver = user("driver", List.of("NO:ABC123"), List.of());
+
+        mvc.perform(get("/api/v1/violations/plate/ABC123?country=NO").with(swedishDriver)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/violations/plate/ABC123").with(norwegianDriver)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/violations/plate/ABC123?country=NO").with(norwegianDriver)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/violations/plate/ABC123").with(swedishDriver))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].country").value("SE"));
+        verify(violationQuery, org.mockito.Mockito.times(1)).byPlate(eq("NO"), eq("ABC123"), any());
+        verify(violationQuery, org.mockito.Mockito.times(1)).byPlate(eq("SE"), eq("ABC123"), any());
+    }
+
+    @Test
+    void staffAsksForAPlateOfACountryAndAnInvalidCountryIsABadRequest() throws Exception {
+        when(violationQuery.byPlate(eq("NO"), eq("AB12345"), any())).thenReturn(new PageImpl<>(List.of()));
+
+        mvc.perform(get("/api/v1/violations/plate/ab-12345?country=NO").with(user("admin", List.of(), List.of())))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/violations/plate/AB12345?country=NOR").with(user("admin", List.of(), List.of())))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"));
+
+        verify(violationQuery, org.mockito.Mockito.times(1)).byPlate(eq("NO"), eq("AB12345"), any());
+    }
+
+    @Test
     void anAdminSeesEveryZoneOfAPlateButAnOperatorOnlyTheirOwn() throws Exception {
-        when(violationQuery.byPlate(eq("XYZ999"), any())).thenReturn(new PageImpl<>(List.of(violation)));
+        when(violationQuery.byPlate(eq("SE"), eq("XYZ999"), any())).thenReturn(new PageImpl<>(List.of(violation)));
         // the violation of the plate is in z1; an operator of z2 is asked for z2 only and gets nothing
-        when(violationQuery.byPlateInSites(eq("XYZ999"), eq(List.of("z2")), any())).thenReturn(new PageImpl<>(List.of()));
-        when(violationQuery.byPlateInSites(eq("XYZ999"), eq(List.of("z1")), any())).thenReturn(new PageImpl<>(List.of(violation)));
+        when(violationQuery.byPlateInSites(eq("SE"), eq("XYZ999"), eq(List.of("z2")), any())).thenReturn(new PageImpl<>(List.of()));
+        when(violationQuery.byPlateInSites(eq("SE"), eq("XYZ999"), eq(List.of("z1")), any())).thenReturn(new PageImpl<>(List.of(violation)));
 
         mvc.perform(get("/api/v1/violations/plate/XYZ999").with(user("admin", List.of(), List.of())))
                 .andExpect(status().isOk())
@@ -166,14 +196,14 @@ class ViolationControllerTest {
         mvc.perform(get("/api/v1/violations/plate/XYZ999").with(user("operator", List.of(), List.of("z1"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].zoneId").value("z1"));
-        verify(violationQuery, org.mockito.Mockito.times(1)).byPlate(eq("XYZ999"), any());
+        verify(violationQuery, org.mockito.Mockito.times(1)).byPlate(eq("SE"), eq("XYZ999"), any());
     }
 
     @Test
     void theSnapshotKeyOfAViolationIsForStaffWithViolationReadOnly() throws Exception {
         ReflectionTestUtils.setField(violation, "imagePath", "snapshots/1.jpg");
-        when(violationQuery.byPlate(eq("ABC123"), any())).thenReturn(new PageImpl<>(List.of(violation)));
-        when(violationQuery.byPlateInSites(eq("ABC123"), eq(List.of("z1")), any())).thenReturn(new PageImpl<>(List.of(violation)));
+        when(violationQuery.byPlate(eq("SE"), eq("ABC123"), any())).thenReturn(new PageImpl<>(List.of(violation)));
+        when(violationQuery.byPlateInSites(eq("SE"), eq("ABC123"), eq(List.of("z1")), any())).thenReturn(new PageImpl<>(List.of(violation)));
         when(violationQuery.activeByZone(eq("z1"), any())).thenReturn(new PageImpl<>(List.of(violation)));
 
         mvc.perform(get("/api/v1/violations/plate/ABC123").with(user("driver", List.of("ABC123"), List.of())))
@@ -211,9 +241,9 @@ class ViolationControllerTest {
 
     @Test
     void plateListAcceptsDriversAndHoldersOfViolationReadOnly() throws Exception {
-        when(violationQuery.byPlate(eq("XYZ999"), any())).thenReturn(new PageImpl<>(List.of()));
-        when(violationQuery.byPlate(eq("ABC123"), any())).thenReturn(new PageImpl<>(List.of()));
-        when(violationQuery.byPlateInSites(eq("XYZ999"), any(), any())).thenReturn(new PageImpl<>(List.of()));
+        when(violationQuery.byPlate(eq("SE"), eq("XYZ999"), any())).thenReturn(new PageImpl<>(List.of()));
+        when(violationQuery.byPlate(eq("SE"), eq("ABC123"), any())).thenReturn(new PageImpl<>(List.of()));
+        when(violationQuery.byPlateInSites(eq("SE"), eq("XYZ999"), any(), any())).thenReturn(new PageImpl<>(List.of()));
 
         mvc.perform(get("/api/v1/violations/plate/XYZ999").with(userWith("operator", List.of("violation:read"), List.of(), List.of("z1"))))
                 .andExpect(status().isOk());

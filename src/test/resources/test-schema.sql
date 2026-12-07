@@ -92,9 +92,11 @@ create table mapping.zone_rules (
 create table identity.user_plates (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null,
-  plate      text not null unique,
+  plate      text not null,
+  country    text not null default 'SE',   -- the registration country of the plate (ADR 0025 D9)
   label      text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  unique (country, plate)
 );
 create table identity.user_access_roles (
   user_id   uuid not null,
@@ -115,6 +117,7 @@ create table identity.user_sites (
 create table sessions.sessions (
   id             uuid primary key default gen_random_uuid(),
   plate          text not null,
+  country        text not null default 'SE',   -- the registration country of the plate (ADR 0025 D9)
   site_id        text not null,
   zone_id        text,
   camera_id      text,
@@ -143,7 +146,8 @@ create table ingestion.detections (
   reviewed_by      uuid,
   reviewed_at      timestamptz,
   corrected_plate  text,
-  source           text
+  source           text,
+  country          text not null default 'SE'   -- the registration country of the plate (ADR 0025 D9), the last column
 );
 
 -- The catalogue views (ADR 0010, section 4): the table's columns, as published by their owners.
@@ -151,7 +155,7 @@ create view mapping.v_sites as select * from mapping.sites;
 create view mapping.v_zones as select * from mapping.zones;
 create view mapping.v_zone_rules as select * from mapping.zone_rules;
 create view mapping.v_parking_spots as select * from mapping.parking_spots;
-create view identity.v_user_plates as select id, user_id, plate from identity.user_plates;
+create view identity.v_user_plates as select id, user_id, plate, country from identity.user_plates;
 create view identity.v_user_sites as select user_id, site_id from identity.user_sites;
 create view identity.v_user_permissions as
   select distinct ur.user_id, rp.permission
@@ -159,7 +163,7 @@ create view identity.v_user_permissions as
     join identity.access_role_permissions rp on rp.role_code = ur.role_code;
 create view sessions.v_sessions as select * from sessions.sessions;
 create view ingestion.v_detections as
-select id, plate, corrected_plate, site_id, zone_id, image_path, confidence, review_status, at
+select id, plate, corrected_plate, site_id, zone_id, image_path, confidence, review_status, at, country
   from ingestion.detections
  where review_status <> 'rejected';
 

@@ -32,6 +32,10 @@ public class PlateOwnerView {
     @Column(name = "plate")
     private String plate;
 
+    /** The registration country of the plate, the last column of the view (ADR 0025 D9). */
+    @Column(name = "country")
+    private String country;
+
     @Override
     public boolean equals(Object o) {
         return this == o || (o instanceof PlateOwnerView other && id != null && id.equals(other.id));

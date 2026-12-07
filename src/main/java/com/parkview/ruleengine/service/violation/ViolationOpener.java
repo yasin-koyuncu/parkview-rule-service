@@ -49,10 +49,10 @@ public class ViolationOpener {
 
     /**
      * The vehicle was just seen breaking {@code type} in {@code spot}: opens a violation, or confirms
-     * the existing one. A concurrent insert that loses against the partial unique index is "already exists".
+     * the existing one. The plate is the pair of {@code country} (its registration country, ADR 0025 D9) and the normalised text. A concurrent insert that loses against the partial unique index is "already exists".
      */
-    public void confirm(ParkingSpot spot, ViolationType type, String plate, String cameraId) {
-        confirm(spot, type, plate, cameraId, null, clock.instant());
+    public void confirm(ParkingSpot spot, ViolationType type, String country, String plate, String cameraId) {
+        confirm(spot, type, country, plate, cameraId, null, clock.instant());
     }
 
     /**
@@ -62,28 +62,28 @@ public class ViolationOpener {
      * @param observedAt when the vehicle was seen (the event time, never later than now): it is the start of the grace period
      *                   and the {@code last_seen_at} of the violation, so a backlog never gives an old sighting a fresh grace
      */
-    public void confirm(ParkingSpot spot, ViolationType type, String plate, String cameraId, String ruleSummary,
+    public void confirm(ParkingSpot spot, ViolationType type, String country, String plate, String cameraId, String ruleSummary,
                         Instant observedAt) {
         try {
-            tx.executeWithoutResult(status -> confirmOrOpen(spot, type, plate, cameraId, ruleSummary, observedAt));
+            tx.executeWithoutResult(status -> confirmOrOpen(spot, type, country, plate, cameraId, ruleSummary, observedAt));
         } catch (DataIntegrityViolationException e) {
-            if (violations.findActive(plate, spot.id(), type).isEmpty()) {
+            if (violations.findActive(country, plate, spot.id(), type).isEmpty()) {
                 throw e;
             }
             log.debug("Violation {} for spot {} was opened concurrently", type, spot.id());
         }
     }
 
-    private void confirmOrOpen(ParkingSpot spot, ViolationType type, String plate, String cameraId, String ruleSummary,
+    private void confirmOrOpen(ParkingSpot spot, ViolationType type, String country, String plate, String cameraId, String ruleSummary,
                                Instant observedAt) {
-        var active = violations.findActive(plate, spot.id(), type);
+        var active = violations.findActive(country, plate, spot.id(), type);
         if (active.isPresent()) {
             touchIfDue(active.get(), observedAt);
             return;
         }
         // A vehicle that was already fined and is still there must not collect a second fine.
         List<UUID> fined = violations.findRecentlyFinedIds(
-                plate, spot.id(), type, observedAt.minus(properties.staleAfter()), PageRequest.of(0, 1));
+                country, plate, spot.id(), type, observedAt.minus(properties.staleAfter()), PageRequest.of(0, 1));
         if (!fined.isEmpty()) {
             violations.touch(fined.get(0), observedAt);
             return;
@@ -92,12 +92,12 @@ public class ViolationOpener {
         // new spot has a new id and the violation of the old one is closed (see ViolationResolver#resolveOfRemovedSpots), so only the fine itself remembers it. A voided
         // fine counts too: an operator decided about this stay already.
         if (properties.refineBlockHours() > 0
-                && fineHistory.finedRecently(spot.place(), type, plate, observedAt.minus(properties.refineBlock()))) {
+                && fineHistory.finedRecently(spot.place(), type, country, plate, observedAt.minus(properties.refineBlock()))) {
             log.debug("A fine for {} at site {} zone {} was issued within {} h: no new violation", type, spot.siteId(), spot.zoneId(),
                     properties.refineBlockHours());
             return;
         }
-        open(spot, type, plate, cameraId, ruleSummary, observedAt);
+        open(spot, type, country, plate, cameraId, ruleSummary, observedAt);
     }
 
     private void touchIfDue(Violation violation, Instant now) {
@@ -107,17 +107,17 @@ public class ViolationOpener {
         }
     }
 
-    private void open(ParkingSpot spot, ViolationType type, String plate, String cameraId, String ruleSummary, Instant now) {
-        UUID owner = plateOwners.ownerOf(plate).orElse(null);
+    private void open(ParkingSpot spot, ViolationType type, String country, String plate, String cameraId, String ruleSummary, Instant now) {
+        UUID owner = plateOwners.ownerOf(country, plate).orElse(null);
         // the session active at the place now: session-service links the violation to it by this id and nothing else
-        UUID sessionId = sessions.idOfActiveSession(plate, spot.place()).orElse(null);
+        UUID sessionId = sessions.idOfActiveSession(country, plate, spot.place()).orElse(null);
         int graceMinutes = properties.graceMinutesFor(spot, type);
-        Violation violation = violations.saveAndFlush(Violation.open(spot.id(), spot.siteId(), spot.zoneId(), plate, owner, type, now,
-                now.plus(Duration.ofMinutes(graceMinutes)), ruleSummary, sessionId));
+        Violation violation = violations.saveAndFlush(Violation.open(spot.id(), spot.siteId(), spot.zoneId(), plate, country, owner, type,
+                now, now.plus(Duration.ofMinutes(graceMinutes)), ruleSummary, sessionId));
 
         events.created(violation, spot, cameraId, graceMinutes, now);
         metrics.violationCreated(type);
-        log.info("Violation {} opened: {} for plate {} at site {} zone {}, grace {} min",
-                violation.getId(), type, Plates.mask(plate), spot.siteId(), spot.zoneId(), graceMinutes);
+        log.info("Violation {} opened: {} for plate {}:{} at site {} zone {}, grace {} min",
+                violation.getId(), type, country, Plates.mask(plate), spot.siteId(), spot.zoneId(), graceMinutes);
     }
 }

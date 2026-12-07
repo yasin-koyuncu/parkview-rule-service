@@ -3,6 +3,7 @@ package com.parkview.ruleengine.service.violation;
 import com.parkview.platform.domain.Place;
 import com.parkview.platform.domain.Strings;
 import com.parkview.platform.security.Plates;
+import com.parkview.ruleengine.util.PlateCountries;
 import com.parkview.ruleengine.client.ZoneDirectory;
 import com.parkview.ruleengine.domain.PlatePermit;
 import com.parkview.ruleengine.dto.request.CreatePermitRequest;
@@ -43,21 +44,21 @@ public class PermitService implements PermitDirectory {
     private final Clock clock;
 
     /**
-     * True when the plate holds a valid permit of every given type (case-insensitive) that covers the spot at {@code at}: a
+     * True when the plate of the country holds a valid permit of every given type (case-insensitive) that covers the spot at {@code at}: a
      * permit for every site, for the site, or (a spot in a zone) for the zone. One query however many types are required.
      *
      * @param place the place of the spot; without a zone for a spot outside the zones of the site (a permit for a zone does not cover it)
      */
     @Override
     @Transactional(readOnly = true)
-    public boolean holdsAll(String normalizedPlate, Place place, Collection<String> permitTypes, Instant at) {
+    public boolean holdsAll(String country, String normalizedPlate, Place place, Collection<String> permitTypes, Instant at) {
         Set<String> required = permitTypes.stream().map(t -> t.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
         if (required.isEmpty()) {
             return true;
         }
         long held = place.hasZone()
-                ? repository.countHeldTypes(normalizedPlate, required, place.siteId(), place.zoneId(), at)
-                : repository.countHeldTypesAtSite(normalizedPlate, required, place.siteId(), at);
+                ? repository.countHeldTypes(country, normalizedPlate, required, place.siteId(), place.zoneId(), at)
+                : repository.countHeldTypesAtSite(country, normalizedPlate, required, place.siteId(), at);
         return held == required.size();
     }
 
@@ -88,6 +89,7 @@ public class PermitService implements PermitDirectory {
         if (plate == null) {
             throw BusinessRuleException.coded("permit.plateEmpty", "Plate must not be empty");
         }
+        String country = PlateCountries.of(request.country());
         Instant validFrom = request.validFrom() != null ? request.validFrom() : clock.instant();
         if (request.validTo() != null && !request.validTo().isAfter(validFrom)) {
             throw BusinessRuleException.coded("permit.validToNotAfterValidFrom", "validTo must be after validFrom");
@@ -95,26 +97,32 @@ public class PermitService implements PermitDirectory {
         String zoneId = Strings.blankToNull(request.zoneId());
         String siteId = siteOf(request);
         PlatePermit permit = repository.save(PlatePermit.grant(
-                plate, request.permitType(), siteId, zoneId, validFrom, request.validTo(), createdBy));
-        log.info("Permit {} granted ({} for plate {}, site {}, zone {})", permit.getId(), permit.getPermitType(),
-                Plates.mask(plate), siteId == null ? "all" : siteId, zoneId == null ? "all" : zoneId);
+                plate, country, request.permitType(), siteId, zoneId, validFrom, request.validTo(), createdBy));
+        log.info("Permit {} granted ({} for plate {}:{}, site {}, zone {})", permit.getId(), permit.getPermitType(),
+                country, Plates.mask(plate), siteId == null ? "all" : siteId, zoneId == null ? "all" : zoneId);
         return permit;
     }
 
     /**
+     * @param country      optional filter: the registration country of the plate. With a {@code plate} it defaults to {@code SE} (a plate is
+     *                     its country and its text, ADR 0025 D9); without one, no country means every country
      * @param plate        optional filter (normalised here)
      * @param siteId       optional filter
      * @param zoneId       optional filter
      * @param visibleSites sites the caller may see besides permits valid at every site; null means no restriction (administrators)
      */
     @Transactional(readOnly = true)
-    public Page<PlatePermit> search(String plate, String siteId, String zoneId, Collection<String> visibleSites, Pageable pageable) {
+    public Page<PlatePermit> search(String country, String plate, String siteId, String zoneId, Collection<String> visibleSites,
+                                    Pageable pageable) {
         Place scope = Place.of(siteId, zoneId);
         Specification<PlatePermit> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             String normalized = Plates.normalizeOrNull(plate);
             if (normalized != null) {
                 predicates.add(cb.equal(root.get("plate"), normalized));
+                predicates.add(cb.equal(root.get("country"), PlateCountries.of(country)));
+            } else if (country != null && !country.isBlank()) {
+                predicates.add(cb.equal(root.get("country"), PlateCountries.of(country)));
             }
             if (scope.hasSite()) {
                 predicates.add(cb.equal(root.get("siteId"), scope.siteId()));

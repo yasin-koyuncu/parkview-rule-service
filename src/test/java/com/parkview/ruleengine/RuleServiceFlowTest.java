@@ -122,6 +122,12 @@ class RuleServiceFlowTest {
                 "iou", 1.0, "confidence", 0.9, "timestamp", System.currentTimeMillis(), "vehicleClass", vehicleClass));
     }
 
+    private void detectOfCountry(String zone, String plate, String country) {
+        feed.send("parkview.vehicle", "vehicle.detected", Map.of(
+                "cameraId", "cam-1", "zoneId", zone, "plate", plate, "country", country, "vehiclePolygon", VEHICLE_IN_SPOT,
+                "iou", 1.0, "confidence", 0.9, "timestamp", System.currentTimeMillis()));
+    }
+
     /** Waits until a violation was created for a marker plate: everything sent before it has been processed. */
     private void awaitProcessed() {
         String marker = newPlate();
@@ -209,9 +215,31 @@ class RuleServiceFlowTest {
         assertThat(created.get("graceMinutes").asInt()).isEqualTo(30);
         assertThat(created.get("cameraId").asText()).isEqualTo("cam-1");
         assertThat(created.get("timestamp").asLong()).isPositive();
+        // an observation without a country is a Swedish plate (ADR 0025 D9), and the event says so
+        assertThat(created.get("country").asText()).isEqualTo("SE");
 
         assertThat(jdbc.queryForObject("select count(*) from spot_violations where plate = ?", Integer.class, plate)).isEqualTo(1);
         assertThat(violationRow(plate).get("violation_type")).isEqualTo("WRONG_PERMIT");
+        assertThat(violationRow(plate).get("country")).isEqualTo("SE");
+    }
+
+    @Test
+    void aNorwegianPlateGetsItsOwnViolationAndOwnerAndASwedishPermitOfTheSameTextDoesNotCoverIt() {
+        String zone = newZone("permit", "resident");
+        String plate = newPlate();
+        UUID norwegianOwner = UUID.randomUUID();
+        UUID swedishOwner = UUID.randomUUID();
+        jdbc.update("insert into identity.user_plates (user_id, plate, country) values (?, ?, 'NO'), (?, ?, 'SE')",
+                norwegianOwner, plate, swedishOwner, plate);
+        jdbc.update("insert into plate_permits (plate, country, permit_type, zone_id, created_by, valid_from) values (?, 'SE', 'resident', ?, 'op', now() - interval '1 hour')",
+                plate, zone);
+
+        detectOfCountry(zone, plate, "NO");
+
+        JsonNode created = awaitEvent("violation.created", plate);
+        assertThat(created.get("country").asText()).isEqualTo("NO");
+        assertThat(created.get("userId").asText()).isEqualTo(norwegianOwner.toString());
+        assertThat(violationRow(plate).get("country")).isEqualTo("NO");
     }
 
     @Test
@@ -305,7 +333,7 @@ class RuleServiceFlowTest {
         assertThat(paidEvent.get("method").asText()).isEqualTo("online");
         assertThat(paidEvent.get("occurredAt").asText()).isNotBlank();
         assertThat(paidEvent.propertyNames()).containsExactlyInAnyOrder(
-                "fineId", "plate", "zoneId", "siteId", "amount", "currency", "method", "occurredAt");
+                "fineId", "plate", "country", "zoneId", "siteId", "amount", "currency", "method", "occurredAt");
         Map<String, Object> paidFine = jdbc.queryForMap("select * from fines where id = ?", fineId);
         assertThat(paidFine.get("paid_method")).isEqualTo("online");
         assertThat(paidFine.get("paid_at")).isNotNull();
@@ -344,7 +372,7 @@ class RuleServiceFlowTest {
         JsonNode disputed = awaitEvent("fine.disputed", plate);
         assertThat(disputed.get("disputeId").asText()).isEqualTo(dispute.getId().toString());
         assertThat(disputed.get("channel").asText()).isEqualTo("driver");
-        assertThat(disputed.propertyNames()).containsExactlyInAnyOrder("disputeId", "fineId", "plate", "zoneId", "siteId", "channel", "occurredAt");
+        assertThat(disputed.propertyNames()).containsExactlyInAnyOrder("disputeId", "fineId", "plate", "country", "zoneId", "siteId", "channel", "occurredAt");
         assertThatThrownBy(() -> fineService.markPaidManually(fineId, "Paid at the counter", PaidMethod.CASH, UUID.randomUUID()))
                 .isInstanceOf(ConflictException.class);
 
@@ -353,7 +381,7 @@ class RuleServiceFlowTest {
         JsonNode decided = awaitEvent("fine.dispute.decided", plate);
         assertThat(decided.get("outcome").asText()).isEqualTo("upheld");
         assertThat(decided.get("userId").asText()).isEqualTo(owner.toString());
-        assertThat(decided.propertyNames()).containsExactlyInAnyOrder("disputeId", "fineId", "plate", "zoneId", "siteId", "userId", "outcome", "occurredAt", "decisionNote");
+        assertThat(decided.propertyNames()).containsExactlyInAnyOrder("disputeId", "fineId", "plate", "country", "zoneId", "siteId", "userId", "outcome", "occurredAt", "decisionNote");
         assertThat(jdbc.queryForObject("select paid from fines where id = ?", Boolean.class, fineId)).isTrue();
         Map<String, Object> row = jdbc.queryForMap("select * from fine_disputes where id = ?", dispute.getId());
         assertThat(row.get("status")).isEqualTo("upheld");
@@ -512,7 +540,7 @@ class RuleServiceFlowTest {
         JsonNode event = awaitEvent("fine.voided", plateOf(fineId));
         awaitEvent("fine.paid", plateOf(marker));
         assertThat(event.get("fineId").asText()).isEqualTo(fineId.toString());
-        assertThat(event.propertyNames()).containsExactlyInAnyOrder("fineId", "plate", "zoneId", "siteId", "occurredAt");
+        assertThat(event.propertyNames()).containsExactlyInAnyOrder("fineId", "plate", "country", "zoneId", "siteId", "occurredAt");
         assertThat(published("fine.voided", plateOf(fineId))).isEqualTo(1);
         assertThat(published("fine.paid", plateOf(fineId))).isZero();
         Map<String, Object> fine = jdbc.queryForMap("select * from fines where id = ?", fineId);

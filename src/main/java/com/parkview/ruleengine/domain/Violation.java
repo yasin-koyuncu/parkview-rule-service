@@ -16,12 +16,13 @@ import org.hibernate.annotations.CreationTimestamp;
 import java.time.Instant;
 import java.util.UUID;
 
+import com.parkview.platform.security.Plates;
 import com.parkview.ruleengine.domain.type.ResolutionReason;
 import com.parkview.ruleengine.domain.type.ViolationType;
 /**
  * An open or closed breach of a parking rule by one plate in one spot. At most one <em>open</em>
- * violation exists per plate, spot and type (partial unique index {@code spot_violations_open_uq}). It belongs to the site of
- * the spot, and to its zone only when the spot has one (ADR 0009).
+ * violation exists per plate (with its country), spot and type (partial unique index {@code spot_violations_open_uq}): the same plate
+ * text in two countries is two plates (ADR 0025 D9). It belongs to the site of the spot, and to its zone only when the spot has one (ADR 0009).
  *
  * <p>Detections never update this entity through dirty checking (that could overwrite a concurrent
  * fine); touching and resolving are atomic statements in {@code ViolationRepository}.
@@ -48,6 +49,10 @@ public class Violation {
 
     @Column(nullable = false)
     private String plate;
+
+    /** The registration country of the plate, ISO 3166-1 alpha-2 upper case; not the country of the site (ADR 0025 D9). */
+    @Column(nullable = false, updatable = false)
+    private String country;
 
     @Column(name = "user_id")
     private UUID userId;
@@ -103,23 +108,39 @@ public class Violation {
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
 
-    /** Opens a new violation that is first seen {@code detectedAt} and fined once {@code graceUntil} has passed. */
+    /**
+     * Opens a new violation that is first seen {@code detectedAt} and fined once {@code graceUntil} has passed. The plate is taken as
+     * Swedish ({@link Plates#DEFAULT_COUNTRY}); use the overload with a country for any other plate.
+     */
     public static Violation open(UUID spotId, String siteId, String zoneId, String plate, UUID userId,
                                  ViolationType type, Instant detectedAt, Instant graceUntil) {
         return open(spotId, siteId, zoneId, plate, userId, type, detectedAt, graceUntil, null);
     }
 
-    /** Same, remembering the text of the rule that decided it (frozen into the evidence when the fine is issued). */
+    /** Same, remembering the text of the rule that decided it (frozen into the evidence when the fine is issued); Swedish plate. */
     public static Violation open(UUID spotId, String siteId, String zoneId, String plate, UUID userId,
                                  ViolationType type, Instant detectedAt, Instant graceUntil, String ruleSummary) {
         return open(spotId, siteId, zoneId, plate, userId, type, detectedAt, graceUntil, ruleSummary, null);
     }
 
-    /** Same, linked to the parking session that was active at the place ({@code sessionId}, null when none was). */
+    /** Same, linked to the parking session that was active at the place ({@code sessionId}, null when none was); Swedish plate. */
     public static Violation open(UUID spotId, String siteId, String zoneId, String plate, UUID userId,
+                                 ViolationType type, Instant detectedAt, Instant graceUntil, String ruleSummary, UUID sessionId) {
+        return open(spotId, siteId, zoneId, plate, Plates.DEFAULT_COUNTRY, userId, type, detectedAt, graceUntil, ruleSummary, sessionId);
+    }
+
+    /**
+     * The full form: the plate together with the country that registered it (upper-case ISO 3166-1 alpha-2).
+     *
+     * @throws IllegalArgumentException without a site, or when the country is not an upper-case two-letter code
+     */
+    public static Violation open(UUID spotId, String siteId, String zoneId, String plate, String country, UUID userId,
                                  ViolationType type, Instant detectedAt, Instant graceUntil, String ruleSummary, UUID sessionId) {
         if (siteId == null) {
             throw new IllegalArgumentException("A violation belongs to a site");
+        }
+        if (country == null || !country.matches("[A-Z]{2}")) {
+            throw new IllegalArgumentException("The country of a plate is a two-letter upper-case code");
         }
         Violation v = new Violation();
         v.ruleSummary = ruleSummary;
@@ -128,6 +149,7 @@ public class Violation {
         v.siteId = siteId;
         v.zoneId = zoneId;
         v.plate = plate;
+        v.country = country;
         v.userId = userId;
         v.violationType = type;
         v.detectedAt = detectedAt;

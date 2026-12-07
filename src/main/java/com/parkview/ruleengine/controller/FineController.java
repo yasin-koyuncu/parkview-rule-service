@@ -8,6 +8,7 @@ import com.parkview.ruleengine.dto.response.FineResponse;
 import com.parkview.ruleengine.mapper.FineActionMapper;
 import com.parkview.ruleengine.mapper.FineMapper;
 import com.parkview.ruleengine.security.RuleAccessPolicy;
+import com.parkview.ruleengine.util.PlateCountries;
 import com.parkview.platform.security.servlet.AuthenticatedUser;
 import com.parkview.platform.security.servlet.CurrentUser;
 import com.parkview.ruleengine.service.fine.FineQueryService;
@@ -17,6 +18,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
@@ -54,26 +56,32 @@ public class FineController {
     @GetMapping("/plate/{plate}")
     @PreAuthorize("hasRole('DRIVER') or hasAuthority('violation:read')")
     @Operation(summary = "All fines of a plate",
-            description = "Newest first. Drivers may only query plates they have registered and never see voided fines; operators and "
-                    + "administrators holding violation:read any plate, without voided fines unless includeVoided=true. An operator sees "
-                    + "only the fines at their sites, an administrator those of every site. Only callers with violation:read get imagePath.")
+            description = "Newest first. A plate is its text and its registration country (country, default SE): the same text in another "
+                    + "country is another plate. Drivers may only query plates they have registered (in that country) and never see voided fines; "
+                    + "operators and administrators holding violation:read any plate, without voided fines unless includeVoided=true. An operator "
+                    + "sees only the fines at their sites, an administrator those of every site. Only callers with violation:read get imagePath.")
     @ApiResponse(responseCode = "200", description = "A page of fines; the total is in the X-Total-Count header")
     @ApiResponse(responseCode = "403", description = "A driver asked for a plate that is not theirs")
     public ResponseEntity<List<FineResponse>> getByPlate(
             @PathVariable String plate,
+            @Parameter(description = "Registration country of the plate, ISO 3166-1 alpha-2; default SE (ADR 0025 D9). Not the country of a site.",
+                    example = "SE")
+            @RequestParam(required = false) @Pattern(regexp = PlateCountries.PARAMETER_PATTERN, message = "{parkview.constraints.countryCode}")
+            String country,
             @Parameter(description = "Staff only: also list voided fines (ignored for drivers)")
             @RequestParam(defaultValue = "false") boolean includeVoided,
             @Parameter(description = "Zero-based page") @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Page size, at most 500") @RequestParam(defaultValue = "100") int size) {
         AuthenticatedUser user = currentUser.require();
-        accessPolicy.requirePlate(user, plate);
+        String plateCountry = PlateCountries.of(country);
+        accessPolicy.requirePlate(user, plateCountry, plate);
         String normalized = Plates.normalizeOrNull(plate);
         boolean withVoided = includeVoided && user.isOperatorOrAdmin();
         var pageable = PagedResponses.pageable(page, size, NEWEST_FIRST);
         List<String> sites = accessPolicy.siteScopeOf(user).orElse(null);
         return PagedResponses.of(respond(sites != null
-                ? fines.byPlateInSites(normalized, withVoided, sites, pageable)
-                : fines.byPlate(normalized, withVoided, pageable)));
+                ? fines.byPlateInSites(plateCountry, normalized, withVoided, sites, pageable)
+                : fines.byPlate(plateCountry, normalized, withVoided, pageable)));
     }
 
     @GetMapping("/site/{siteId}")
@@ -133,7 +141,7 @@ public class FineController {
             if (fine.isVoided()) {
                 throw new ResourceNotFoundException("Fine", id);
             }
-            accessPolicy.requirePlate(user, fine.getPlate());
+            accessPolicy.requirePlate(user, fine.getCountry(), fine.getPlate());
         }
         return FineMapper.toResponse(fine, fines.disputeStatusOf(id), currentUser.hasAuthority(EVIDENCE_PERMISSION));
     }

@@ -107,10 +107,22 @@ class ReadModelsTest {
 
         assertThat(zones.findById("z1")).get().extracting(ZoneView::getAddress).isEqualTo("Storgatan 1");
         assertThat(zones.findById("missing")).isEmpty();
-        assertThat(plates.findFirstByPlate("ABC123")).get().extracting(PlateOwnerView::getUserId).isEqualTo(user);
-        assertThat(plates.findFirstByPlate("NOPE11")).isEmpty();
+        assertThat(plates.findFirstByCountryAndPlate("SE", "ABC123")).get().extracting(PlateOwnerView::getUserId).isEqualTo(user);
+        assertThat(plates.findFirstByCountryAndPlate("SE", "NOPE11")).isEmpty();
         assertThat(plates.findByUserId(user)).extracting(PlateOwnerView::getPlate).containsExactly("ABC123");
         assertThat(plates.findByUserId(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    void thePlateViewCarriesTheCountryAndTheSameTextCanBelongToTwoUsers() {
+        UUID swede = UUID.randomUUID();
+        UUID norwegian = UUID.randomUUID();
+        jdbc.update("insert into identity.user_plates (user_id, plate, country) values (?, 'ABC123', 'SE'), (?, 'ABC123', 'NO')", swede, norwegian);
+
+        assertThat(plates.findFirstByCountryAndPlate("SE", "ABC123")).get().extracting(PlateOwnerView::getUserId).isEqualTo(swede);
+        assertThat(plates.findFirstByCountryAndPlate("NO", "ABC123")).get().extracting(PlateOwnerView::getUserId).isEqualTo(norwegian);
+        assertThat(plates.findFirstByCountryAndPlate("NO", "ABC123")).get().extracting(PlateOwnerView::getCountry).isEqualTo("NO");
+        assertThat(plates.findByUserId(norwegian)).extracting(PlateOwnerView::getCountry).containsExactly("NO");
     }
 
     @Test
@@ -196,13 +208,25 @@ class ReadModelsTest {
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at) values ('ABC123', 'z2', '2026-10-12T09:30:00Z')");
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at) values ('XYZ789', 'z1', '2026-10-12T09:45:00Z')");
 
-        SessionView active = sessions.findFirstByPlateAndSiteIdAndZoneIdAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc("ABC123", "z1", "z1").orElseThrow();
+        SessionView active = sessions.findFirstByCountryAndPlateAndSiteIdAndZoneIdAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc("SE", "ABC123", "z1", "z1").orElseThrow();
 
         assertThat(active.getPlate()).isEqualTo("ABC123");
         assertThat(active.getZoneId()).isEqualTo("z1");
         assertThat(active.getStartedAt()).isEqualTo(Instant.parse("2026-10-12T09:00:00Z"));
         assertThat(active.getEndedAt()).isNull();
-        assertThat(sessions.findFirstByPlateAndSiteIdAndZoneIdAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc("ABC123", "z3", "z3")).isEmpty();
+        assertThat(sessions.findFirstByCountryAndPlateAndSiteIdAndZoneIdAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc("SE", "ABC123", "z3", "z3")).isEmpty();
+    }
+
+    @Test
+    void theSessionViewFindsTheActiveSessionOfThePlateOfTheGivenCountry() {
+        jdbc.update("insert into sessions.sessions (plate, country, zone_id, started_at) values ('ABC123', 'SE', 'z1', '2026-10-12T08:00:00Z')");
+        jdbc.update("insert into sessions.sessions (plate, country, zone_id, started_at) values ('ABC123', 'NO', 'z1', '2026-10-12T09:00:00Z')");
+
+        SessionView norwegian = sessions.findFirstByCountryAndPlateAndSiteIdAndZoneIdAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc("NO", "ABC123", "z1", "z1").orElseThrow();
+
+        assertThat(norwegian.getCountry()).isEqualTo("NO");
+        assertThat(norwegian.getStartedAt()).isEqualTo(Instant.parse("2026-10-12T09:00:00Z"));
+        assertThat(sessions.findFirstByCountryAndPlateAndSiteIdAndZoneIdAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc("DK", "ABC123", "z1", "z1")).isEmpty();
     }
 
     @Test

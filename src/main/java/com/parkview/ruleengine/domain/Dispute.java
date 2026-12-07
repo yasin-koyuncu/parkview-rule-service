@@ -40,6 +40,10 @@ public class Dispute {
     @Column(nullable = false, updatable = false)
     private String plate;
 
+    /** The registration country of the plate (ADR 0025 D9); copied from the fine, kept when the plate is anonymised. */
+    @Column(nullable = false, updatable = false)
+    private String country;
+
     @Column(name = "site_id", nullable = false, updatable = false)
     private String siteId;
 
@@ -78,6 +82,7 @@ public class Dispute {
         Dispute dispute = new Dispute();
         dispute.fineId = fine.getId();
         dispute.plate = fine.getPlate();
+        dispute.country = fine.getCountry();
         dispute.siteId = fine.getSiteId();
         dispute.zoneId = fine.getZoneId();
         dispute.openedByUserId = openedBy;

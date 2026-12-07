@@ -11,13 +11,16 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 
+import com.parkview.platform.security.Plates;
+
 import java.time.Instant;
 import java.util.UUID;
 
 /**
  * Grants a plate the right to park in spots that require a given permit type (ADR 0009): in one zone, in the whole of a site
  * (zone id null), or at every site (site id and zone id null). A permit for a zone also names the zone's site. The plate is
- * stored in its normalised form.
+ * stored in its normalised form together with the country that registered it (ADR 0025 D9): a permit for {@code ABC123} in
+ * Sweden does not cover {@code ABC123} in another country.
  */
 @Entity
 @Table(name = "plate_permits")
@@ -31,6 +34,10 @@ public class PlatePermit {
 
     @Column(nullable = false)
     private String plate;
+
+    /** The registration country of the plate, ISO 3166-1 alpha-2 upper case. */
+    @Column(nullable = false, updatable = false)
+    private String country;
 
     @Column(name = "permit_type", nullable = false)
     private String permitType;
@@ -56,12 +63,22 @@ public class PlatePermit {
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
 
-    /**
-     * @param siteId null for a permit valid at every site
-     * @param zoneId null for a permit valid in the whole site; a zone needs its site
-     */
+    /** Grants the permit to a Swedish plate ({@link Plates#DEFAULT_COUNTRY}); use the overload with a country for any other plate. */
     public static PlatePermit grant(String plate, String permitType, String siteId, String zoneId,
                                     Instant validFrom, Instant validTo, String createdBy) {
+        return grant(plate, Plates.DEFAULT_COUNTRY, permitType, siteId, zoneId, validFrom, validTo, createdBy);
+    }
+
+    /**
+     * @param country the registration country of the plate, upper-case ISO 3166-1 alpha-2
+     * @param siteId  null for a permit valid at every site
+     * @param zoneId  null for a permit valid in the whole site; a zone needs its site
+     */
+    public static PlatePermit grant(String plate, String country, String permitType, String siteId, String zoneId,
+                                    Instant validFrom, Instant validTo, String createdBy) {
+        if (country == null || !country.matches("[A-Z]{2}")) {
+            throw new IllegalArgumentException("The country of a plate is a two-letter upper-case code");
+        }
         if (validTo != null && !validTo.isAfter(validFrom)) {
             throw new IllegalArgumentException("validTo must be after validFrom");
         }
@@ -70,6 +87,7 @@ public class PlatePermit {
         }
         PlatePermit permit = new PlatePermit();
         permit.plate = plate;
+        permit.country = country;
         permit.permitType = permitType.trim();
         permit.siteId = siteId;
         permit.zoneId = zoneId;

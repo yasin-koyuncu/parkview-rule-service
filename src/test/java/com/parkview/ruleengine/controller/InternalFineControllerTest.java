@@ -77,7 +77,8 @@ class InternalFineControllerTest {
                 .andExpect(jsonPath("$.paid").value(false))
                 .andExpect(jsonPath("$.voided").value(false))
                 .andExpect(jsonPath("$.disputed").value(false))
-                .andExpect(jsonPath("$.length()").value(10));
+                .andExpect(jsonPath("$.country").value("SE"))
+                .andExpect(jsonPath("$.length()").value(11));
     }
 
     @Test
