@@ -72,8 +72,8 @@ class FineRepositoryTest {
         UUID middle = insert("ABC123", "z1", NOW.minusSeconds(100), false);
         insert("XYZ999", "z1", NOW.plusSeconds(10), false);
 
-        Page<Fine> first = fines.findByPlate("ABC123", PageRequest.of(0, 2, NEWEST_FIRST));
-        Page<Fine> second = fines.findByPlate("ABC123", PageRequest.of(1, 2, NEWEST_FIRST));
+        Page<Fine> first = fines.findByCountryAndPlate("SE", "ABC123", PageRequest.of(0, 2, NEWEST_FIRST));
+        Page<Fine> second = fines.findByCountryAndPlate("SE", "ABC123", PageRequest.of(1, 2, NEWEST_FIRST));
 
         assertThat(first.getTotalElements()).isEqualTo(3);
         assertThat(first.getContent()).extracting(Fine::getId).containsExactly(newest, middle);
@@ -119,14 +119,14 @@ class FineRepositoryTest {
         markVoided(voided);
         PageRequest page = PageRequest.of(0, 10, NEWEST_FIRST);
 
-        assertThat(fines.findByPlate("ABC123", page).getContent()).extracting(Fine::getId).containsExactly(visible, voided, paid);
-        assertThat(fines.findByPlateAndVoidedAtIsNull("ABC123", page).getContent()).extracting(Fine::getId).containsExactly(visible, paid);
+        assertThat(fines.findByCountryAndPlate("SE", "ABC123", page).getContent()).extracting(Fine::getId).containsExactly(visible, voided, paid);
+        assertThat(fines.findByCountryAndPlateAndVoidedAtIsNull("SE", "ABC123", page).getContent()).extracting(Fine::getId).containsExactly(visible, paid);
         assertThat(fines.findByZoneId("z1", page).getContent()).extracting(Fine::getId).containsExactly(visible, voided, paid);
         assertThat(fines.findByZoneIdAndVoidedAtIsNull("z1", page).getContent()).extracting(Fine::getId).containsExactly(visible, paid);
         assertThat(fines.findByZoneIdAndPaid("z1", false, page).getContent()).extracting(Fine::getId).containsExactly(visible, voided);
         assertThat(fines.findByZoneIdAndPaidAndVoidedAtIsNull("z1", false, page).getContent()).extracting(Fine::getId).containsExactly(visible);
         assertThat(fines.findByZoneIdAndPaidAndVoidedAtIsNull("z1", true, page).getContent()).extracting(Fine::getId).containsExactly(paid);
-        assertThat(fines.findByPlateAndVoidedAtIsNull("ABC123", page).getTotalElements()).isEqualTo(2);
+        assertThat(fines.findByCountryAndPlateAndVoidedAtIsNull("SE", "ABC123", page).getTotalElements()).isEqualTo(2);
     }
 
     @Test
@@ -176,11 +176,11 @@ class FineRepositoryTest {
         UUID voidedInZ1 = insert("ABC123", "z1", NOW.minusSeconds(20), false);
         jdbc.update("update fines set voided_at = now(), voided_by = gen_random_uuid() where id = ?", voidedInZ1);
 
-        assertThat(fines.findByPlateAndZoneIdInAndVoidedAtIsNull("ABC123", java.util.List.of("z1"), PageRequest.of(0, 10, NEWEST_FIRST))
+        assertThat(fines.findByCountryAndPlateAndZoneIdInAndVoidedAtIsNull("SE", "ABC123", java.util.List.of("z1"), PageRequest.of(0, 10, NEWEST_FIRST))
                 .getContent()).extracting(Fine::getId).containsExactly(inZ1);
-        assertThat(fines.findByPlateAndZoneIdIn("ABC123", java.util.List.of("z1"), PageRequest.of(0, 10, NEWEST_FIRST)).getContent())
+        assertThat(fines.findByCountryAndPlateAndZoneIdIn("SE", "ABC123", java.util.List.of("z1"), PageRequest.of(0, 10, NEWEST_FIRST)).getContent())
                 .extracting(Fine::getId).containsExactly(inZ1, voidedInZ1);
-        assertThat(fines.findByPlateAndZoneIdIn("ABC123", java.util.List.of("z3"), PageRequest.of(0, 10, NEWEST_FIRST)).getContent()).isEmpty();
+        assertThat(fines.findByCountryAndPlateAndZoneIdIn("SE", "ABC123", java.util.List.of("z3"), PageRequest.of(0, 10, NEWEST_FIRST)).getContent()).isEmpty();
     }
 
     @Test
@@ -188,12 +188,12 @@ class FineRepositoryTest {
         insert("ABC123", "z1", NOW.minusSeconds(3600), false);   // reason wrong_vehicle_type
         Instant since = NOW.minusSeconds(6 * 3600);
 
-        assertThat(fines.existsByPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("ABC123", "z1", ViolationType.WRONG_VEHICLE_TYPE, since)).isTrue();
+        assertThat(fines.existsByCountryAndPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("SE", "ABC123", "z1", ViolationType.WRONG_VEHICLE_TYPE, since)).isTrue();
         // another reason, plate or zone, or a fine older than the window, does not count
-        assertThat(fines.existsByPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("ABC123", "z1", ViolationType.OVERSTAY, since)).isFalse();
-        assertThat(fines.existsByPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("XYZ999", "z1", ViolationType.WRONG_VEHICLE_TYPE, since)).isFalse();
-        assertThat(fines.existsByPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("ABC123", "z2", ViolationType.WRONG_VEHICLE_TYPE, since)).isFalse();
-        assertThat(fines.existsByPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("ABC123", "z1", ViolationType.WRONG_VEHICLE_TYPE,
+        assertThat(fines.existsByCountryAndPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("SE", "ABC123", "z1", ViolationType.OVERSTAY, since)).isFalse();
+        assertThat(fines.existsByCountryAndPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("SE", "XYZ999", "z1", ViolationType.WRONG_VEHICLE_TYPE, since)).isFalse();
+        assertThat(fines.existsByCountryAndPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("SE", "ABC123", "z2", ViolationType.WRONG_VEHICLE_TYPE, since)).isFalse();
+        assertThat(fines.existsByCountryAndPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("SE", "ABC123", "z1", ViolationType.WRONG_VEHICLE_TYPE,
                 NOW.minusSeconds(60))).isFalse();
     }
 }

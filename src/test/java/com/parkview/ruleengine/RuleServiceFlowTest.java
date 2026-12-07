@@ -122,6 +122,12 @@ class RuleServiceFlowTest {
                 "iou", 1.0, "confidence", 0.9, "timestamp", System.currentTimeMillis(), "vehicleClass", vehicleClass));
     }
 
+    private void detectOfCountry(String zone, String plate, String country) {
+        feed.send("parkview.vehicle", "vehicle.detected", Map.of(
+                "cameraId", "cam-1", "zoneId", zone, "plate", plate, "country", country, "vehiclePolygon", VEHICLE_IN_SPOT,
+                "iou", 1.0, "confidence", 0.9, "timestamp", System.currentTimeMillis()));
+    }
+
     /** Waits until a violation was created for a marker plate: everything sent before it has been processed. */
     private void awaitProcessed() {
         String marker = newPlate();
@@ -209,9 +215,31 @@ class RuleServiceFlowTest {
         assertThat(created.get("graceMinutes").asInt()).isEqualTo(30);
         assertThat(created.get("cameraId").asText()).isEqualTo("cam-1");
         assertThat(created.get("timestamp").asLong()).isPositive();
+        // an observation without a country is a Swedish plate (ADR 0025 D9), and the event says so
+        assertThat(created.get("country").asText()).isEqualTo("SE");
 
         assertThat(jdbc.queryForObject("select count(*) from spot_violations where plate = ?", Integer.class, plate)).isEqualTo(1);
         assertThat(violationRow(plate).get("violation_type")).isEqualTo("WRONG_PERMIT");
+        assertThat(violationRow(plate).get("country")).isEqualTo("SE");
+    }
+
+    @Test
+    void aNorwegianPlateGetsItsOwnViolationAndOwnerAndASwedishPermitOfTheSameTextDoesNotCoverIt() {
+        String zone = newZone("permit", "resident");
+        String plate = newPlate();
+        UUID norwegianOwner = UUID.randomUUID();
+        UUID swedishOwner = UUID.randomUUID();
+        jdbc.update("insert into identity.user_plates (user_id, plate, country) values (?, ?, 'NO'), (?, ?, 'SE')",
+                norwegianOwner, plate, swedishOwner, plate);
+        jdbc.update("insert into plate_permits (plate, country, permit_type, zone_id, created_by, valid_from) values (?, 'SE', 'resident', ?, 'op', now() - interval '1 hour')",
+                plate, zone);
+
+        detectOfCountry(zone, plate, "NO");
+
+        JsonNode created = awaitEvent("violation.created", plate);
+        assertThat(created.get("country").asText()).isEqualTo("NO");
+        assertThat(created.get("userId").asText()).isEqualTo(norwegianOwner.toString());
+        assertThat(violationRow(plate).get("country")).isEqualTo("NO");
     }
 
     @Test

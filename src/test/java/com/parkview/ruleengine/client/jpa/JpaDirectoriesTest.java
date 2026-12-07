@@ -186,8 +186,8 @@ class JpaDirectoriesTest {
         jdbc.update("insert into identity.user_plates (user_id, plate) values (?, 'ABC123')", user);
         jdbc.update("insert into mapping.zones (id, address) values ('z1', 'Storgatan 1'), ('z2', null), ('z3', '  ')");
 
-        assertThat(owners.ownerOf("ABC123")).contains(user);
-        assertThat(owners.ownerOf("NOPE11")).isEmpty();
+        assertThat(owners.ownerOf("SE", "ABC123")).contains(user);
+        assertThat(owners.ownerOf("SE", "NOPE11")).isEmpty();
         assertThat(zones.addressOf("z1")).contains("Storgatan 1");
         assertThat(zones.addressOf("z2")).isEmpty();
         assertThat(zones.addressOf("z3")).isEmpty();
@@ -244,14 +244,38 @@ class JpaDirectoriesTest {
     }
 
     @Test
+    void theOwnerOfAPlateIsLookedUpInTheCountryOfThePlate() {
+        UUID swede = UUID.randomUUID();
+        UUID norwegian = UUID.randomUUID();
+        jdbc.update("insert into identity.user_plates (user_id, plate, country) values (?, 'ABC123', 'SE'), (?, 'ABC123', 'NO')", swede, norwegian);
+
+        assertThat(owners.ownerOf("SE", "ABC123")).contains(swede);
+        assertThat(owners.ownerOf("NO", "ABC123")).contains(norwegian);
+        assertThat(owners.ownerOf("DK", "ABC123")).isEmpty();
+    }
+
+    @Test
+    void theActiveSessionOfASwedishPlateIsNotTheSessionOfTheSameTextOnANorwegianPlate() {
+        UUID swedish = UUID.randomUUID();
+        UUID norwegian = UUID.randomUUID();
+        jdbc.update("insert into sessions.sessions (id, plate, country, zone_id, started_at) values (?, 'ABC123', 'SE', 'z1', '2026-10-12T09:00:00Z')", swedish);
+        jdbc.update("insert into sessions.sessions (id, plate, country, zone_id, started_at) values (?, 'ABC123', 'NO', 'z1', '2026-10-12T10:00:00Z')", norwegian);
+
+        assertThat(sessions.idOfActiveSession("SE", "ABC123", Place.of("z1", "z1"))).contains(swedish);
+        assertThat(sessions.idOfActiveSession("NO", "ABC123", Place.of("z1", "z1"))).contains(norwegian);
+        assertThat(sessions.startOfActiveSession("NO", "ABC123", Place.of("z1", "z1"))).contains(Instant.parse("2026-10-12T10:00:00Z"));
+        assertThat(sessions.idOfActiveSession("DK", "ABC123", Place.of("z1", "z1"))).isEmpty();
+    }
+
+    @Test
     void theStartOfTheActiveSessionIsReadPerPlateAndZone() {
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at) values ('ABC123', 'z1', '2026-10-12T09:00:00Z')");
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at, ended_at) values ('DEF456', 'z1', '2026-10-12T09:00:00Z', '2026-10-12T10:00:00Z')");
 
-        assertThat(sessions.startOfActiveSession("ABC123", Place.of("z1", "z1"))).contains(Instant.parse("2026-10-12T09:00:00Z"));
-        assertThat(sessions.startOfActiveSession("ABC123", Place.of("z2", "z2"))).isEmpty();
-        assertThat(sessions.startOfActiveSession("DEF456", Place.of("z1", "z1"))).isEmpty();
-        assertThat(sessions.startOfActiveSession("NOPE11", Place.of("z1", "z1"))).isEmpty();
+        assertThat(sessions.startOfActiveSession("SE", "ABC123", Place.of("z1", "z1"))).contains(Instant.parse("2026-10-12T09:00:00Z"));
+        assertThat(sessions.startOfActiveSession("SE", "ABC123", Place.of("z2", "z2"))).isEmpty();
+        assertThat(sessions.startOfActiveSession("SE", "DEF456", Place.of("z1", "z1"))).isEmpty();
+        assertThat(sessions.startOfActiveSession("SE", "NOPE11", Place.of("z1", "z1"))).isEmpty();
     }
 
     @Test
@@ -261,11 +285,11 @@ class JpaDirectoriesTest {
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at, ended_at) values ('DEF456', 'z1', '2026-10-12T09:00:00Z', '2026-10-12T10:00:00Z')");
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at, voided_at) values ('VOID11', 'z1', '2026-10-12T09:00:00Z', '2026-10-12T09:30:00Z')");
 
-        assertThat(sessions.idOfActiveSession("ABC123", Place.of("z1", "z1"))).contains(active);
-        assertThat(sessions.idOfActiveSession("ABC123", Place.of("z2", "z2"))).isEmpty();
-        assertThat(sessions.idOfActiveSession("DEF456", Place.of("z1", "z1"))).isEmpty();
-        assertThat(sessions.idOfActiveSession("VOID11", Place.of("z1", "z1"))).isEmpty();
-        assertThat(sessions.idOfActiveSession("ABC123", Place.of(null, "z1"))).isEmpty();
+        assertThat(sessions.idOfActiveSession("SE", "ABC123", Place.of("z1", "z1"))).contains(active);
+        assertThat(sessions.idOfActiveSession("SE", "ABC123", Place.of("z2", "z2"))).isEmpty();
+        assertThat(sessions.idOfActiveSession("SE", "DEF456", Place.of("z1", "z1"))).isEmpty();
+        assertThat(sessions.idOfActiveSession("SE", "VOID11", Place.of("z1", "z1"))).isEmpty();
+        assertThat(sessions.idOfActiveSession("SE", "ABC123", Place.of(null, "z1"))).isEmpty();
     }
 
     @Test
@@ -274,8 +298,8 @@ class JpaDirectoriesTest {
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at, voided_at) values ('BOTH11', 'z1', '2026-10-12T10:00:00Z', '2026-10-12T10:30:00Z')");
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at) values ('BOTH11', 'z1', '2026-10-12T08:00:00Z')");
 
-        assertThat(sessions.startOfActiveSession("VOID11", Place.of("z1", "z1"))).isEmpty();
+        assertThat(sessions.startOfActiveSession("SE", "VOID11", Place.of("z1", "z1"))).isEmpty();
         // the newer session is voided, so the older active one counts
-        assertThat(sessions.startOfActiveSession("BOTH11", Place.of("z1", "z1"))).contains(Instant.parse("2026-10-12T08:00:00Z"));
+        assertThat(sessions.startOfActiveSession("SE", "BOTH11", Place.of("z1", "z1"))).contains(Instant.parse("2026-10-12T08:00:00Z"));
     }
 }

@@ -60,7 +60,7 @@ abstract class FineServiceTestBase {
             ReflectionTestUtils.setField(f, "id", UUID.randomUUID());
             return f;
         });
-        when(owners.ownerOf(any())).thenReturn(Optional.empty());
+        when(owners.ownerOf(any(), any())).thenReturn(Optional.empty());
         when(zones.addressOf(any())).thenReturn(Optional.empty());
         when(sites.currencyOf(any())).thenReturn(Optional.of("SEK"));
         when(disputes.findByFineIdAndStatus(any(), any())).thenReturn(Optional.empty());

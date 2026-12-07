@@ -62,10 +62,10 @@ class ViolationResolverTest {
         Violation keep = violationAt(keepSpot, ViolationType.WRONG_PERMIT);
         Violation otherType = violationAt(keepSpot, ViolationType.BOUNDARY_EXCEEDED);
         Violation otherSpot = violationAt(UUID.randomUUID(), ViolationType.WRONG_PERMIT);
-        when(violations.findActiveByPlateAndSiteAndZone(PLATE, ZONE, ZONE)).thenReturn(List.of(keep, otherType, otherSpot));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE)).thenReturn(List.of(keep, otherType, otherSpot));
         when(violations.resolveIfActive(any(), any(), any())).thenReturn(1);
 
-        resolver.resolveOthers(PLATE, Place.of(ZONE, ZONE), keepSpot, ViolationType.WRONG_PERMIT, ResolutionReason.CORRECTED);
+        resolver.resolveOthers("SE", PLATE, Place.of(ZONE, ZONE), keepSpot, ViolationType.WRONG_PERMIT, ResolutionReason.CORRECTED);
 
         verify(violations, never()).resolveIfActive(eq(keep.getId()), any(), any());
         verify(violations).resolveIfActive(otherType.getId(), ResolutionReason.CORRECTED, NOW);
@@ -85,10 +85,10 @@ class ViolationResolverTest {
         UUID spotId = UUID.randomUUID();
         Violation boundary = violationAt(spotId, ViolationType.BOUNDARY_EXCEEDED);
         Violation overstay = violationAt(spotId, ViolationType.OVERSTAY);
-        when(violations.findActiveByPlateAndSiteAndZone(PLATE, ZONE, ZONE)).thenReturn(List.of(boundary, overstay));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE)).thenReturn(List.of(boundary, overstay));
         when(violations.resolveIfActive(any(), any(), any())).thenReturn(1);
 
-        resolver.resolveOthers(PLATE, Place.of(ZONE, ZONE), spotId, ViolationType.OVERSTAY, ResolutionReason.CORRECTED);
+        resolver.resolveOthers("SE", PLATE, Place.of(ZONE, ZONE), spotId, ViolationType.OVERSTAY, ResolutionReason.CORRECTED);
 
         verify(violations).resolveIfActive(boundary.getId(), ResolutionReason.CORRECTED, NOW);
         verify(violations, never()).resolveIfActive(eq(overstay.getId()), any(), any());
@@ -97,10 +97,10 @@ class ViolationResolverTest {
     @Test
     void resolveOthersWithoutKeepResolvesAll() {
         Violation a = violationAt(UUID.randomUUID(), ViolationType.WRONG_PERMIT);
-        when(violations.findActiveByPlateAndSiteAndZone(PLATE, ZONE, ZONE)).thenReturn(List.of(a));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE)).thenReturn(List.of(a));
         when(violations.resolveIfActive(any(), any(), any())).thenReturn(1);
 
-        resolver.resolveOthers(PLATE, Place.of(ZONE, ZONE), null, null, ResolutionReason.LEFT);
+        resolver.resolveOthers("SE", PLATE, Place.of(ZONE, ZONE), null, null, ResolutionReason.LEFT);
 
         verify(violations).resolveIfActive(a.getId(), ResolutionReason.LEFT, NOW);
     }
@@ -108,10 +108,10 @@ class ViolationResolverTest {
     @Test
     void noEventWhenSomeoneElseResolvedItFirst() {
         Violation a = violationAt(UUID.randomUUID(), ViolationType.WRONG_PERMIT);
-        when(violations.findActiveByPlateAndSiteAndZone(PLATE, ZONE, ZONE)).thenReturn(List.of(a));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE)).thenReturn(List.of(a));
         when(violations.resolveIfActive(any(), any(), any())).thenReturn(0);
 
-        resolver.resolveOthers(PLATE, Place.of(ZONE, ZONE), null, null, ResolutionReason.LEFT);
+        resolver.resolveOthers("SE", PLATE, Place.of(ZONE, ZONE), null, null, ResolutionReason.LEFT);
 
         verifyNoInteractions(events);
     }
@@ -183,10 +183,10 @@ class ViolationResolverTest {
     void aSessionEndResolvesTheOpenViolationsOfThePlateInTheZoneAsLeft() {
         Violation open = violationAt(UUID.randomUUID(), ViolationType.WRONG_PERMIT);
         ReflectionTestUtils.setField(open, "lastSeenAt", NOW.minusSeconds(240));
-        when(violations.findActiveByPlateAndSiteAndZone(PLATE, ZONE, ZONE)).thenReturn(List.of(open));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE)).thenReturn(List.of(open));
         when(violations.resolveIfActive(open.getId(), ResolutionReason.LEFT, NOW)).thenReturn(1);
 
-        assertThat(resolver.resolveEnded(PLATE, Place.of(ZONE, ZONE), NOW.minusSeconds(60))).isEqualTo(1);
+        assertThat(resolver.resolveEnded("SE", PLATE, Place.of(ZONE, ZONE), NOW.minusSeconds(60))).isEqualTo(1);
 
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
         verify(events).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), eq(open.getId()), eq(RuleEvents.VIOLATION_TOPIC),
@@ -197,14 +197,14 @@ class ViolationResolverTest {
     @Test
     void aRedeliveredSessionEndResolvesNothingAndPublishesNothing() {
         // the first delivery resolved it: the repository no longer lists it as active, and a race loses the atomic update
-        when(violations.findActiveByPlateAndSiteAndZone(PLATE, ZONE, ZONE)).thenReturn(List.of());
-        assertThat(resolver.resolveEnded(PLATE, Place.of(ZONE, ZONE), NOW)).isZero();
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE)).thenReturn(List.of());
+        assertThat(resolver.resolveEnded("SE", PLATE, Place.of(ZONE, ZONE), NOW)).isZero();
 
         Violation raced = violationAt(UUID.randomUUID(), ViolationType.WRONG_PERMIT);
         ReflectionTestUtils.setField(raced, "lastSeenAt", NOW.minusSeconds(240));
-        when(violations.findActiveByPlateAndSiteAndZone(PLATE, ZONE, ZONE)).thenReturn(List.of(raced));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE)).thenReturn(List.of(raced));
         when(violations.resolveIfActive(any(), any(), any())).thenReturn(0);
-        assertThat(resolver.resolveEnded(PLATE, Place.of(ZONE, ZONE), NOW)).isZero();
+        assertThat(resolver.resolveEnded("SE", PLATE, Place.of(ZONE, ZONE), NOW)).isZero();
 
         verifyNoInteractions(events);
     }
@@ -213,9 +213,9 @@ class ViolationResolverTest {
     void aViolationConfirmedAfterTheSessionEndedMeansTheVehicleIsStillThereAndStaysOpen() {
         Violation stillThere = violationAt(UUID.randomUUID(), ViolationType.WRONG_PERMIT);
         ReflectionTestUtils.setField(stillThere, "lastSeenAt", NOW.minusSeconds(10));
-        when(violations.findActiveByPlateAndSiteAndZone(PLATE, ZONE, ZONE)).thenReturn(List.of(stillThere));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE)).thenReturn(List.of(stillThere));
 
-        assertThat(resolver.resolveEnded(PLATE, Place.of(ZONE, ZONE), NOW.minusSeconds(120))).isZero();
+        assertThat(resolver.resolveEnded("SE", PLATE, Place.of(ZONE, ZONE), NOW.minusSeconds(120))).isZero();
 
         verify(violations, never()).resolveIfActive(any(), any(), any());
     }
@@ -223,10 +223,10 @@ class ViolationResolverTest {
     @Test
     void aSessionEndWithoutATimeResolvesEveryOpenViolation() {
         Violation open = violationAt(UUID.randomUUID(), ViolationType.WRONG_PERMIT);
-        when(violations.findActiveByPlateAndSiteAndZone(PLATE, ZONE, ZONE)).thenReturn(List.of(open));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE)).thenReturn(List.of(open));
         when(violations.resolveIfActive(any(), any(), any())).thenReturn(1);
 
-        assertThat(resolver.resolveEnded(PLATE, Place.of(ZONE, ZONE), null)).isEqualTo(1);
+        assertThat(resolver.resolveEnded("SE", PLATE, Place.of(ZONE, ZONE), null)).isEqualTo(1);
     }
 
     @Test
@@ -254,29 +254,29 @@ class ViolationResolverTest {
     void aSessionEndThatNamesOnlyTheZoneUsesTheSiteOfThatZone() {
         Violation open = violationAt(UUID.randomUUID(), ViolationType.WRONG_PERMIT);
         when(zones.siteOf("z9")).thenReturn(Optional.of("s9"));
-        when(violations.findActiveByPlateAndSiteAndZone(PLATE, "s9", "z9")).thenReturn(List.of(open));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, "s9", "z9")).thenReturn(List.of(open));
         when(violations.resolveIfActive(open.getId(), ResolutionReason.LEFT, NOW)).thenReturn(1);
 
-        assertThat(resolver.resolveEnded(PLATE, Place.of(null, "z9"), null)).isEqualTo(1);
+        assertThat(resolver.resolveEnded("SE", PLATE, Place.of(null, "z9"), null)).isEqualTo(1);
     }
 
     @Test
     void aSessionEndOfAnUnknownZoneOrOfNoPlaceResolvesNothing() {
         when(zones.siteOf("zX")).thenReturn(Optional.empty());
 
-        assertThat(resolver.resolveEnded(PLATE, Place.of(null, "zX"), NOW)).isZero();
-        assertThat(resolver.resolveEnded(PLATE, Place.of(null, null), NOW)).isZero();
+        assertThat(resolver.resolveEnded("SE", PLATE, Place.of(null, "zX"), NOW)).isZero();
+        assertThat(resolver.resolveEnded("SE", PLATE, Place.of(null, null), NOW)).isZero();
 
-        verify(violations, never()).findActiveByPlateAndSite(any(), any());
-        verify(violations, never()).findActiveByPlateAndSiteAndZone(any(), any(), any());
+        verify(violations, never()).findActiveByPlateAndSite(any(), any(), any());
+        verify(violations, never()).findActiveByPlateAndSiteAndZone(any(), any(), any(), any());
     }
 
     @Test
     void aSessionEndAtASiteWithoutAZoneLooksAtTheWholeSite() {
         Violation open = violationAt(UUID.randomUUID(), ViolationType.WRONG_PERMIT);
-        when(violations.findActiveByPlateAndSite(PLATE, "s1")).thenReturn(List.of(open));
+        when(violations.findActiveByPlateAndSite("SE", PLATE, "s1")).thenReturn(List.of(open));
         when(violations.resolveIfActive(open.getId(), ResolutionReason.LEFT, NOW)).thenReturn(1);
 
-        assertThat(resolver.resolveEnded(PLATE, Place.site("s1"), null)).isEqualTo(1);
+        assertThat(resolver.resolveEnded("SE", PLATE, Place.site("s1"), null)).isEqualTo(1);
     }
 }

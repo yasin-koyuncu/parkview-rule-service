@@ -54,7 +54,7 @@ class FineIssuingServiceTest extends FineServiceTestBase {
     void issuingLinksTheViolationAndPublishesFineIssuedPerCatalogue() {
         UUID owner = UUID.randomUUID();
         Violation violation = TestFixtures.violation(ViolationType.WRONG_PERMIT, NOW.minusSeconds(900), NOW.minusSeconds(60));
-        when(owners.ownerOf(TestFixtures.PLATE)).thenReturn(Optional.of(owner));
+        when(owners.ownerOf("SE", TestFixtures.PLATE)).thenReturn(Optional.of(owner));
         when(zones.addressOf(TestFixtures.ZONE)).thenReturn(Optional.of("Storgatan 1"));
 
         Fine fine = service.issueFine(violation).orElseThrow();

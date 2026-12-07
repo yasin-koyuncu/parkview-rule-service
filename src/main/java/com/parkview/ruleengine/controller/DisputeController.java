@@ -108,7 +108,7 @@ public class DisputeController {
     public DisputeResponse withdraw(@PathVariable UUID id) {
         AuthenticatedUser user = currentUser.require();
         Dispute dispute = disputes.get(id);
-        if (!accessPolicy.canAccessPlate(user, dispute.getPlate())) {
+        if (!accessPolicy.canAccessPlate(user, dispute.getCountry(), dispute.getPlate())) {
             throw new ResourceNotFoundException("Dispute", id);
         }
         return DisputeMapper.toResponse(disputes.detailsOf(disputeService.withdraw(id, uuidOf(user))));

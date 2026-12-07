@@ -41,7 +41,7 @@ class FineEventPayloadTest {
 
     @Test
     void theRowIsTheFineAggregateWithTheSerialisedPayload() {
-        OutboxEvent row = enqueue(new FineVoidedEvent(UUID.randomUUID(), "ABC123", "z1", "z1", NOW));
+        OutboxEvent row = enqueue(new FineVoidedEvent(UUID.randomUUID(), "ABC123", "SE", "z1", "z1", NOW));
 
         assertThat(row.getAggregateType()).isEqualTo("fine");
         assertThat(row.getAggregateId()).isEqualTo("11111111-2222-3333-4444-555555555555");
@@ -52,12 +52,12 @@ class FineEventPayloadTest {
     @Test
     void thePayloadIsTheExactJsonOfTheCatalogue() {
         FineIssuedEvent payload = new FineIssuedEvent(UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001"), UUID.fromString("bbbbbbbb-0000-0000-0000-000000000002"),
-                "ABC123", null, "z1", "Storgatan 1", "z1", "Storgatan 1",
+                "ABC123", "SE", null, "z1", "Storgatan 1", "z1", "Storgatan 1",
                 new BigDecimal("700.00"), "SEK", NOW.toEpochMilli(), ViolationType.WRONG_PERMIT, null);
 
         OutboxEvent row = enqueue(payload);
 
-        assertThat(row.getPayload()).isEqualTo("{\"fineId\":\"aaaaaaaa-0000-0000-0000-000000000001\",\"violationId\":\"bbbbbbbb-0000-0000-0000-000000000002\",\"plate\":\"ABC123\",\"userId\":null,\"zoneId\":\"z1\",\"zoneAddress\":\"Storgatan 1\",\"siteId\":\"z1\",\"siteAddress\":\"Storgatan 1\",\"amount\":700.00,\"currency\":\"SEK\",\"timestamp\":1791540000000,\"violationType\":\"WRONG_PERMIT\",\"sessionId\":null}");
+        assertThat(row.getPayload()).isEqualTo("{\"fineId\":\"aaaaaaaa-0000-0000-0000-000000000001\",\"violationId\":\"bbbbbbbb-0000-0000-0000-000000000002\",\"plate\":\"ABC123\",\"country\":\"SE\",\"userId\":null,\"zoneId\":\"z1\",\"zoneAddress\":\"Storgatan 1\",\"siteId\":\"z1\",\"siteAddress\":\"Storgatan 1\",\"amount\":700.00,\"currency\":\"SEK\",\"timestamp\":1791540000000,\"violationType\":\"WRONG_PERMIT\",\"sessionId\":null}");
         assertThat(row.getPayload()).contains("\"amount\":700.00").contains("\"currency\":\"SEK\"").contains("\"userId\":null")
                 .contains("\"violationType\":\"WRONG_PERMIT\"").contains("\"sessionId\":null");
     }

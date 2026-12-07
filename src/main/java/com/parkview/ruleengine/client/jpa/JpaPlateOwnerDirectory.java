@@ -16,7 +16,7 @@ class JpaPlateOwnerDirectory implements PlateOwnerDirectory {
     private final PlateOwnerViewRepository plates;
 
     @Override
-    public Optional<UUID> ownerOf(String normalizedPlate) {
-        return plates.findFirstByPlate(normalizedPlate).map(PlateOwnerView::getUserId);
+    public Optional<UUID> ownerOf(String country, String normalizedPlate) {
+        return plates.findFirstByCountryAndPlate(country, normalizedPlate).map(PlateOwnerView::getUserId);
     }
 }

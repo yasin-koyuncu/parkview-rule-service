@@ -3,7 +3,9 @@ package com.parkview.ruleengine.dto.event;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.parkview.platform.domain.Place;
 import jakarta.validation.constraints.AssertTrue;
+import com.parkview.platform.security.Plates;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 
 import java.time.Instant;
 
@@ -13,6 +15,8 @@ import java.time.Instant;
  * (session id, cost, ...) are ignored. A session needs at least one of {@code siteId} and {@code zoneId}.
  *
  * @param plate      plate of the session
+ * @param country    registration country of the plate, ISO 3166-1 alpha-2 upper case (ADR 0025 D9); optional, an absent value counts as
+ *                   {@link Plates#DEFAULT_COUNTRY} ({@link #plateCountry()})
  * @param zoneId     zone of the session, null for a session at a place of the site without a zone (ADR 0009)
  * @param siteId     site of the session; null from a producer that predates sites, then the zone's site is used
  * @param endedAt    when the session ended; falls back to {@code occurredAt} when absent
@@ -20,15 +24,21 @@ import java.time.Instant;
  */
 public record SessionEndedEvent(
         @NotBlank String plate,
+        @Pattern(regexp = "^[A-Z]{2}$") String country,
         String zoneId,
         String siteId,
         Instant endedAt,
         Instant occurredAt
 ) {
 
-    /** Same without a site, as published before ADR 0009. */
+    /** Same without a site and without a country, as published before ADR 0009. */
     public SessionEndedEvent(String plate, String zoneId, Instant endedAt, Instant occurredAt) {
-        this(plate, zoneId, null, endedAt, occurredAt);
+        this(plate, null, zoneId, null, endedAt, occurredAt);
+    }
+
+    /** The registration country of the plate: the event's, and {@link Plates#DEFAULT_COUNTRY} when it names none (ADR 0025 D9). */
+    public String plateCountry() {
+        return country == null || country.isBlank() ? Plates.DEFAULT_COUNTRY : country;
     }
 
     /** When the vehicle was last known to be there: the end of the session, else the time of the event, else unknown (null). */

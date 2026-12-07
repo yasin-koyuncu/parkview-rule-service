@@ -14,16 +14,17 @@ import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
+/** A plate is always (country, plate): the same text in two countries is two plates (ADR 0025 D9). */
 public interface FineRepository extends JpaRepository<Fine, UUID> {
 
-    Page<Fine> findByPlate(String plate, Pageable pageable);
+    Page<Fine> findByCountryAndPlate(String country, String plate, Pageable pageable);
 
-    Page<Fine> findByPlateAndVoidedAtIsNull(String plate, Pageable pageable);
+    Page<Fine> findByCountryAndPlateAndVoidedAtIsNull(String country, String plate, Pageable pageable);
 
     /** The fines of a plate in the given zones only (an operator sees nothing outside their zones); the collection must not be empty. */
-    Page<Fine> findByPlateAndZoneIdIn(String plate, Collection<String> zoneIds, Pageable pageable);
+    Page<Fine> findByCountryAndPlateAndZoneIdIn(String country, String plate, Collection<String> zoneIds, Pageable pageable);
 
-    Page<Fine> findByPlateAndZoneIdInAndVoidedAtIsNull(String plate, Collection<String> zoneIds, Pageable pageable);
+    Page<Fine> findByCountryAndPlateAndZoneIdInAndVoidedAtIsNull(String country, String plate, Collection<String> zoneIds, Pageable pageable);
 
     Page<Fine> findByZoneId(String zoneId, Pageable pageable);
 
@@ -34,9 +35,9 @@ public interface FineRepository extends JpaRepository<Fine, UUID> {
     Page<Fine> findByZoneIdAndPaidAndVoidedAtIsNull(String zoneId, boolean paid, Pageable pageable);
 
     /** The fines of a plate at the given sites only (an operator sees nothing outside their sites); the collection must not be empty. */
-    Page<Fine> findByPlateAndSiteIdIn(String plate, Collection<String> siteIds, Pageable pageable);
+    Page<Fine> findByCountryAndPlateAndSiteIdIn(String country, String plate, Collection<String> siteIds, Pageable pageable);
 
-    Page<Fine> findByPlateAndSiteIdInAndVoidedAtIsNull(String plate, Collection<String> siteIds, Pageable pageable);
+    Page<Fine> findByCountryAndPlateAndSiteIdInAndVoidedAtIsNull(String country, String plate, Collection<String> siteIds, Pageable pageable);
 
     /** The fines of a site, in its zones and outside them. */
     Page<Fine> findBySiteId(String siteId, Pageable pageable);
@@ -51,11 +52,12 @@ public interface FineRepository extends JpaRepository<Fine, UUID> {
      * Whether the plate was fined for this reason in this zone since {@code since}, voided or not. Independent of the spot:
      * a spot that was deleted and drawn again no longer carries the violation (cascade) and has a new id.
      */
-    boolean existsByPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual(String plate, String zoneId, ViolationType reason, Instant since);
+    boolean existsByCountryAndPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual(String country, String plate, String zoneId, ViolationType reason, Instant since);
 
     /** Same, for a spot without a zone: the fines of the site that have no zone either. */
-    boolean existsByPlateAndSiteIdAndZoneIdIsNullAndReasonAndIssuedAtGreaterThanEqual(String plate, String siteId, ViolationType reason,
-                                                                                    Instant since);
+    boolean existsByCountryAndPlateAndSiteIdAndZoneIdIsNullAndReasonAndIssuedAtGreaterThanEqual(String country, String plate,
+                                                                                              String siteId, ViolationType reason,
+                                                                                              Instant since);
 
     /**
      * Locks the row until the end of the transaction. Void, manual payment and the online payment event all decide on

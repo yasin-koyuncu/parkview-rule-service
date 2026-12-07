@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
+ * A plate is always (country, plate): the same text in two countries is two plates (ADR 0025 D9).
  * "Active" below always means not resolved and not fined. Statements that race with other
  * writers (detections, the fine sweep, operators) are atomic updates with the state in the
  * {@code where} clause instead of read-modify-write on the entity.
@@ -24,33 +25,33 @@ public interface ViolationRepository extends JpaRepository<Violation, UUID> {
 
     @Query("""
             select v from Violation v
-            where v.plate = :plate and v.spotId = :spotId and v.violationType = :type
+            where v.country = :country and v.plate = :plate and v.spotId = :spotId and v.violationType = :type
               and v.resolvedAt is null and v.fineIssuedAt is null
             """)
-    Optional<Violation> findActive(String plate, UUID spotId, ViolationType type);
+    Optional<Violation> findActive(String country, String plate, UUID spotId, ViolationType type);
 
     @Query("""
             select v from Violation v
-            where v.plate = :plate and v.zoneId = :zoneId
+            where v.country = :country and v.plate = :plate and v.zoneId = :zoneId
               and v.resolvedAt is null and v.fineIssuedAt is null
             """)
-    List<Violation> findActiveByPlateAndZone(String plate, String zoneId);
+    List<Violation> findActiveByPlateAndZone(String country, String plate, String zoneId);
 
     /** The active violations of the plate anywhere at the site, in a zone or not. */
     @Query("""
             select v from Violation v
-            where v.plate = :plate and v.siteId = :siteId
+            where v.country = :country and v.plate = :plate and v.siteId = :siteId
               and v.resolvedAt is null and v.fineIssuedAt is null
             """)
-    List<Violation> findActiveByPlateAndSite(String plate, String siteId);
+    List<Violation> findActiveByPlateAndSite(String country, String plate, String siteId);
 
     /** The active violations of the plate in the zone of the site. */
     @Query("""
             select v from Violation v
-            where v.plate = :plate and v.siteId = :siteId and v.zoneId = :zoneId
+            where v.country = :country and v.plate = :plate and v.siteId = :siteId and v.zoneId = :zoneId
               and v.resolvedAt is null and v.fineIssuedAt is null
             """)
-    List<Violation> findActiveByPlateAndSiteAndZone(String plate, String siteId, String zoneId);
+    List<Violation> findActiveByPlateAndSiteAndZone(String country, String plate, String siteId, String zoneId);
 
     /**
      * Ids of fined, unresolved violations of this plate/spot/type that were confirmed recently:
@@ -58,11 +59,11 @@ public interface ViolationRepository extends JpaRepository<Violation, UUID> {
      */
     @Query("""
             select v.id from Violation v
-            where v.plate = :plate and v.spotId = :spotId and v.violationType = :type
+            where v.country = :country and v.plate = :plate and v.spotId = :spotId and v.violationType = :type
               and v.resolvedAt is null and v.fineIssuedAt is not null and v.lastSeenAt >= :seenSince
             order by v.lastSeenAt desc
             """)
-    List<UUID> findRecentlyFinedIds(String plate, UUID spotId, ViolationType type, Instant seenSince, Pageable limit);
+    List<UUID> findRecentlyFinedIds(String country, String plate, UUID spotId, ViolationType type, Instant seenSince, Pageable limit);
 
     @Query("""
             select v from Violation v
@@ -77,13 +78,13 @@ public interface ViolationRepository extends JpaRepository<Violation, UUID> {
             """)
     Page<Violation> findActiveBySite(String siteId, Pageable pageable);
 
-    Page<Violation> findByPlate(String plate, Pageable pageable);
+    Page<Violation> findByCountryAndPlate(String country, String plate, Pageable pageable);
 
     /** The violations of a plate in the given zones only; the collection must not be empty. */
-    Page<Violation> findByPlateAndZoneIdIn(String plate, Collection<String> zoneIds, Pageable pageable);
+    Page<Violation> findByCountryAndPlateAndZoneIdIn(String country, String plate, Collection<String> zoneIds, Pageable pageable);
 
     /** The violations of a plate at the given sites only (an operator's scope); the collection must not be empty. */
-    Page<Violation> findByPlateAndSiteIdIn(String plate, Collection<String> siteIds, Pageable pageable);
+    Page<Violation> findByCountryAndPlateAndSiteIdIn(String country, String plate, Collection<String> siteIds, Pageable pageable);
 
     /**
      * Active violations whose grace has passed and that were confirmed by a detection since {@code seenSince} (the fine

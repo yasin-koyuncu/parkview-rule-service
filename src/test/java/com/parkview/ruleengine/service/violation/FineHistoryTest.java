@@ -22,21 +22,21 @@ class FineHistoryTest {
 
     @Test
     void aPlaceInAZoneLooksAtTheFinesOfThatZone() {
-        when(fines.existsByPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("ABC123", "z1", ViolationType.OVERSTAY, SINCE)).thenReturn(true);
+        when(fines.existsByCountryAndPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("SE", "ABC123", "z1", ViolationType.OVERSTAY, SINCE)).thenReturn(true);
 
-        assertThat(history.finedRecently(Place.of("s1", "z1"), ViolationType.OVERSTAY, "ABC123", SINCE)).isTrue();
+        assertThat(history.finedRecently(Place.of("s1", "z1"), ViolationType.OVERSTAY, "SE", "ABC123", SINCE)).isTrue();
 
-        verify(fines, never()).existsByPlateAndSiteIdAndZoneIdIsNullAndReasonAndIssuedAtGreaterThanEqual(
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any());
+        verify(fines, never()).existsByCountryAndPlateAndSiteIdAndZoneIdIsNullAndReasonAndIssuedAtGreaterThanEqual(
+                org.mockito.ArgumentMatchers.eq("SE"), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
     void aPlaceWithoutAZoneLooksAtTheFinesOfTheSiteOutsideTheZones() {
-        when(fines.existsByPlateAndSiteIdAndZoneIdIsNullAndReasonAndIssuedAtGreaterThanEqual("ABC123", "s1", ViolationType.OVERSTAY, SINCE))
+        when(fines.existsByCountryAndPlateAndSiteIdAndZoneIdIsNullAndReasonAndIssuedAtGreaterThanEqual("SE", "ABC123", "s1", ViolationType.OVERSTAY, SINCE))
                 .thenReturn(true);
 
-        assertThat(history.finedRecently(Place.site("s1"), ViolationType.OVERSTAY, "ABC123", SINCE)).isTrue();
-        assertThat(history.finedRecently(Place.site("s2"), ViolationType.OVERSTAY, "ABC123", SINCE)).isFalse();
+        assertThat(history.finedRecently(Place.site("s1"), ViolationType.OVERSTAY, "SE", "ABC123", SINCE)).isTrue();
+        assertThat(history.finedRecently(Place.site("s2"), ViolationType.OVERSTAY, "SE", "ABC123", SINCE)).isFalse();
     }
 }

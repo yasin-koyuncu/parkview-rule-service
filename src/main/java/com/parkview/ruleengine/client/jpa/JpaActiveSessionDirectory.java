@@ -22,22 +22,23 @@ class JpaActiveSessionDirectory implements ActiveSessionDirectory {
      * site, so a spot without a zone never sees a session of another site.
      */
     @Override
-    public Optional<Instant> startOfActiveSession(String normalizedPlate, Place place) {
-        return activeSession(normalizedPlate, place).map(SessionView::getStartedAt);
+    public Optional<Instant> startOfActiveSession(String country, String normalizedPlate, Place place) {
+        return activeSession(country, normalizedPlate, place).map(SessionView::getStartedAt);
     }
 
     @Override
-    public Optional<UUID> idOfActiveSession(String normalizedPlate, Place place) {
-        return activeSession(normalizedPlate, place).map(SessionView::getId);
+    public Optional<UUID> idOfActiveSession(String country, String normalizedPlate, Place place) {
+        return activeSession(country, normalizedPlate, place).map(SessionView::getId);
     }
 
-    private Optional<SessionView> activeSession(String normalizedPlate, Place place) {
+    private Optional<SessionView> activeSession(String country, String normalizedPlate, Place place) {
         if (!place.hasSite()) {
             return Optional.empty();
         }
         return place.hasZone()
-                ? sessions.findFirstByPlateAndSiteIdAndZoneIdAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc(
-                        normalizedPlate, place.siteId(), place.zoneId())
-                : sessions.findFirstByPlateAndSiteIdAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc(normalizedPlate, place.siteId());
+                ? sessions.findFirstByCountryAndPlateAndSiteIdAndZoneIdAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc(
+                        country, normalizedPlate, place.siteId(), place.zoneId())
+                : sessions.findFirstByCountryAndPlateAndSiteIdAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc(
+                        country, normalizedPlate, place.siteId());
     }
 }

@@ -48,10 +48,34 @@ class JpaDetectionDirectoryTest {
     }
 
     private UUID detection(String plate, String zone, Instant at, String image, Double confidence, String review, String corrected) {
+        return detectionOf("SE", plate, zone, at, image, confidence, review, corrected);
+    }
+
+    private UUID detectionOf(String country, String plate, String zone, Instant at, String image, Double confidence, String review, String corrected) {
         UUID id = UUID.randomUUID();
-        jdbc.update("insert into ingestion.detections (id, plate, corrected_plate, zone_id, at, image_path, confidence, review_status) values (?,?,?,?,?,?,?,?)",
-                id, plate, corrected, zone, Timestamp.from(at), image, confidence, review);
+        jdbc.update("insert into ingestion.detections (id, plate, country, corrected_plate, zone_id, at, image_path, confidence, review_status) values (?,?,?,?,?,?,?,?,?)",
+                id, plate, country, corrected, zone, Timestamp.from(at), image, confidence, review);
         return id;
+    }
+
+    @Test
+    void theSameTextFromAnotherCountryIsNeverEvidenceOfTheFine() {
+        UUID swedish = detectionOf("SE", "ABC123", "z1", FROM.plusSeconds(60), "snapshots/cam-1/se.jpg", 0.9, "auto", null);
+        UUID norwegian = detectionOf("NO", "ABC123", "z1", FROM.plusSeconds(120), "snapshots/cam-1/no.jpg", 0.8, "auto", null);
+
+        assertThat(directory.involvedIn("SE", "ABC123", "z1", FROM, TO, 10)).extracting(Detection::id).containsExactly(swedish);
+        assertThat(directory.involvedIn("NO", "ABC123", "z1", FROM, TO, 10)).extracting(Detection::id).containsExactly(norwegian);
+        assertThat(directory.involvedIn("DK", "ABC123", "z1", FROM, TO, 10)).isEmpty();
+        // the plate-only form is the Swedish plate
+        assertThat(directory.involvedIn("ABC123", "z1", FROM, TO, 10)).extracting(Detection::id).containsExactly(swedish);
+    }
+
+    @Test
+    void aReviewerCorrectionStaysInTheCountryOfTheDetection() {
+        UUID norwegian = detectionOf("NO", "ABC12E", "z1", FROM.plusSeconds(60), "snapshots/cam-1/c.jpg", 0.6, "approved", "ABC123");
+
+        assertThat(directory.involvedIn("NO", "ABC123", "z1", FROM, TO, 10)).extracting(Detection::id).containsExactly(norwegian);
+        assertThat(directory.involvedIn("SE", "ABC123", "z1", FROM, TO, 10)).isEmpty();
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.parkview.ruleengine.dto.response.PublicFineResponse;
 import com.parkview.ruleengine.mapper.EvidenceMapper;
 import com.parkview.ruleengine.repository.FineRepository;
 import com.parkview.ruleengine.repository.PublicFineLookupRepository;
+import com.parkview.ruleengine.util.PlateCountries;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -45,12 +46,13 @@ public class PublicFineService {
     private final Clock clock;
 
     /**
+     * @param country       the registration country of the plate, any case; absent means {@code SE} (ADR 0025 D9)
      * @param typedPlate    the plate as typed; compared after normalisation
      * @param clientAddress the address of the caller, only stored as a keyed hash; may be null
      * @throws ResourceNotFoundException the number is unknown or the plate is not the one of the fine
      * @throws TooManyRequestsException  the fine number took too many wrong plates in the window
      */
-    public PublicFineResponse lookup(UUID fineId, String typedPlate, String clientAddress) {
+    public PublicFineResponse lookup(UUID fineId, String country, String typedPlate, String clientAddress) {
         Instant now = clock.instant();
         String clientHash = hash(clientAddress);
 
@@ -61,7 +63,8 @@ public class PublicFineService {
             throw TooManyRequestsException.coded("publicLookup.locked", "Too many attempts for this fine. Try again later.", wait);
         }
 
-        Optional<Fine> fine = fines.findById(fineId).filter(f -> samePlate(f.getPlate(), typedPlate));
+        String typedCountry = PlateCountries.of(country);
+        Optional<Fine> fine = fines.findById(fineId).filter(f -> samePlate(f.getCountry(), f.getPlate(), typedCountry, typedPlate));
         if (fine.isEmpty()) {
             lookups.save(PublicFineLookup.of(fineId, now, PublicFineLookup.NOT_FOUND, clientHash));
             throw new ResourceNotFoundException("Fine", fineId);
@@ -70,11 +73,16 @@ public class PublicFineService {
         return EvidenceMapper.toPublic(evidence.explain(fine.get()));
     }
 
-    /** Equal after normalisation, compared in constant time (the plate is the second factor). */
-    private static boolean samePlate(String stored, String typed) {
+    /**
+     * Equal after normalisation, country and text, compared in constant time (the plate is the second factor): the same text registered
+     * in another country is another plate.
+     */
+    private static boolean samePlate(String storedCountry, String stored, String typedCountry, String typed) {
         String a = Plates.normalizeOrNull(stored);
         String b = Plates.normalizeOrNull(typed);
-        return a != null && b != null && MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
+        boolean sameCountry = MessageDigest.isEqual(storedCountry.getBytes(StandardCharsets.UTF_8), typedCountry.getBytes(StandardCharsets.UTF_8));
+        return a != null && b != null && sameCountry
+                && MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
     }
 
     /** HMAC-SHA-256 of the address with {@code hash-salt} as key (plain SHA-256 while no salt is set), first 16 bytes in hex; null for no address. */

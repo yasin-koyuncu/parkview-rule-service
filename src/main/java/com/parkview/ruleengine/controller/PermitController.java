@@ -6,6 +6,7 @@ import com.parkview.ruleengine.dto.request.CreatePermitRequest;
 import com.parkview.ruleengine.dto.response.PermitResponse;
 import com.parkview.ruleengine.mapper.PermitMapper;
 import com.parkview.ruleengine.security.RuleAccessPolicy;
+import com.parkview.ruleengine.util.PlateCountries;
 import com.parkview.platform.security.servlet.AuthenticatedUser;
 import com.parkview.platform.security.servlet.CurrentUser;
 import com.parkview.ruleengine.service.violation.PermitService;
@@ -15,6 +16,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
@@ -69,7 +71,11 @@ public class PermitController {
             description = "Needs permit:read. Newest first. Operators see the permits of their sites and the permits valid at every site; administrators see all.")
     @ApiResponse(responseCode = "200", description = "A page of permits; the total is in the X-Total-Count header")
     public ResponseEntity<List<PermitResponse>> list(
-            @Parameter(description = "Only this plate") @RequestParam(required = false) String plate,
+            @Parameter(description = "Only this plate (with its registration country, default SE)") @RequestParam(required = false) String plate,
+            @Parameter(description = "Registration country of the plate, ISO 3166-1 alpha-2. With plate: default SE. Without plate: only the permits "
+                    + "of plates of this country (omitted: every country)", example = "SE")
+            @RequestParam(required = false) @Pattern(regexp = PlateCountries.PARAMETER_PATTERN, message = "{parkview.constraints.countryCode}")
+            String country,
             @Parameter(description = "Only this site") @RequestParam(required = false) String siteId,
             @Parameter(description = "Only this zone") @RequestParam(required = false) String zoneId,
             @Parameter(description = "Zero-based page") @RequestParam(defaultValue = "0") int page,
@@ -85,7 +91,7 @@ public class PermitController {
         }
         List<String> visibleSites = user.isAdmin() ? null : List.copyOf(user.sites());
         return PagedResponses.of(permitService
-                .search(plate, site, zone, visibleSites, PagedResponses.pageable(page, size, NEWEST_FIRST))
+                .search(country, plate, site, zone, visibleSites, PagedResponses.pageable(page, size, NEWEST_FIRST))
                 .map(PermitMapper::toResponse));
     }
 

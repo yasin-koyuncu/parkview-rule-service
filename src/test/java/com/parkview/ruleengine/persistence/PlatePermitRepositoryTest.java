@@ -75,7 +75,7 @@ class PlatePermitRepositoryTest {
     }
 
     private boolean holds(String plate, String type, String zone, Instant at) {
-        return repository.countHeldTypes(plate, List.of(type.toLowerCase(Locale.ROOT)), zone, zone, at) == 1;
+        return repository.countHeldTypes("SE", plate, List.of(type.toLowerCase(Locale.ROOT)), zone, zone, at) == 1;
     }
 
     @Test
@@ -139,21 +139,64 @@ class PlatePermitRepositoryTest {
         service.grant(new CreatePermitRequest("XYZ789", "resident", "z1", null, null), "op");
         PageRequest page = PageRequest.of(0, 50);
 
-        assertThat(service.search(null, null, null, null, page).getTotalElements()).isEqualTo(4);
-        assertThat(service.search("abc-123", null, null, null, page).getTotalElements()).isEqualTo(3);
-        assertThat(service.search(null, null, "z1", null, page).getTotalElements()).isEqualTo(2);
-        assertThat(service.search(null, null, null, List.of("z1"), page).getContent())
+        assertThat(service.search(null, null, null, null, null, page).getTotalElements()).isEqualTo(4);
+        assertThat(service.search(null, "abc-123", null, null, null, page).getTotalElements()).isEqualTo(3);
+        assertThat(service.search(null, null, null, "z1", null, page).getTotalElements()).isEqualTo(2);
+        assertThat(service.search(null, null, null, null, List.of("z1"), page).getContent())
                 .extracting(PlatePermit::getZoneId).containsExactlyInAnyOrder("z1", "z1", null);
-        assertThat(service.search(null, null, null, List.of(), page).getContent())
+        assertThat(service.search(null, null, null, null, List.of(), page).getContent())
                 .extracting(PlatePermit::getZoneId).containsOnlyNulls();
+    }
+
+    @Test
+    void aPermitOfASwedishPlateDoesNotCoverTheSameTextOnAPlateOfAnotherCountry() {
+        grant("ABC123", "resident", "z1", NOW.minusSeconds(60), null);
+
+        assertThat(holds("ABC123", "resident", "z1", NOW)).isTrue();
+        assertThat(repository.countHeldTypes("NO", "ABC123", List.of("resident"), "z1", "z1", NOW)).isZero();
+        assertThat(service.holdsAll("NO", "ABC123", Place.of("z1", "z1"), List.of("resident"), NOW)).isFalse();
+    }
+
+    @Test
+    void aPermitIsGrantedToAPlateOfAnotherCountryAndCoversThatPlateOnly() {
+        service.grant(new CreatePermitRequest("AB 12345", "resident", "z1", null, null, null, "NO"), "op");
+
+        assertThat(repository.countHeldTypes("NO", "AB12345", List.of("resident"), "z1", "z1", NOW)).isEqualTo(1);
+        assertThat(repository.countHeldTypes("SE", "AB12345", List.of("resident"), "z1", "z1", NOW)).isZero();
+        assertThat(jdbc.queryForObject("select country from plate_permits where plate = 'AB12345'", String.class)).isEqualTo("NO");
+    }
+
+    @Test
+    void theSameTextInTwoCountriesCanHoldTheSamePermitSeparately() {
+        service.grant(new CreatePermitRequest("ABC123", "resident", "z1", null, null), "op");
+        service.grant(new CreatePermitRequest("ABC123", "resident", "z1", null, null, null, "NO"), "op");
+        PageRequest page = PageRequest.of(0, 50);
+
+        assertThat(service.search(null, "ABC123", null, null, null, page).getContent()).extracting(PlatePermit::getCountry).containsExactly("SE");
+        assertThat(service.search("NO", "ABC123", null, null, null, page).getContent()).extracting(PlatePermit::getCountry).containsExactly("NO");
+        assertThat(service.search("NO", null, null, null, null, page).getTotalElements()).isEqualTo(1);
+        assertThat(service.search(null, null, null, null, null, page).getTotalElements()).isEqualTo(2);
+    }
+
+    @Test
+    void databaseRejectsACountryThatIsNotTwoUpperCaseLettersAndDefaultsToSE() {
+        assertThatThrownBy(() -> jdbc.update("""
+                insert into plate_permits (plate, country, permit_type, valid_from, created_by)
+                values ('ABC123', 'Norway', 'resident', now(), 'x')"""))
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("plate_permits_country_check");
+        jdbc.update("""
+                insert into plate_permits (plate, permit_type, valid_from, created_by)
+                values ('DEF456', 'resident', now(), 'x')""");
+
+        assertThat(jdbc.queryForObject("select country from plate_permits where plate = 'DEF456'", String.class)).isEqualTo("SE");
     }
 
     @Test
     void permitServiceDecidesAtTheGivenInstant() {
         service.grant(new CreatePermitRequest("ABC123", "resident", "z1", NOW.plusSeconds(3600), null), "op");
 
-        assertThat(service.holdsAll("ABC123", Place.of("z1", "z1"), List.of("resident"), NOW)).isFalse();
-        assertThat(service.holdsAll("ABC123", Place.of("z1", "z1"), List.of("resident"), NOW.plusSeconds(3600))).isTrue();
+        assertThat(service.holdsAll("SE", "ABC123", Place.of("z1", "z1"), List.of("resident"), NOW)).isFalse();
+        assertThat(service.holdsAll("SE", "ABC123", Place.of("z1", "z1"), List.of("resident"), NOW.plusSeconds(3600))).isTrue();
     }
 
     @Test
@@ -162,10 +205,10 @@ class PlatePermitRepositoryTest {
         grant("ABC123", "resident", null, NOW.minusSeconds(60), null);
         grant("ABC123", "disabled", "z2", NOW.minusSeconds(60), null);
 
-        assertThat(repository.countHeldTypes("ABC123", List.of("resident", "disabled"), "z1", "z1", NOW)).isEqualTo(1);
-        assertThat(repository.countHeldTypes("ABC123", List.of("resident", "disabled"), "z2", "z2", NOW)).isEqualTo(2);
-        assertThat(service.holdsAll("ABC123", Place.of("z1", "z1"), List.of("Resident", "disabled"), NOW)).isFalse();
-        assertThat(service.holdsAll("ABC123", Place.of("z2", "z2"), List.of("Resident", "DISABLED"), NOW)).isTrue();
-        assertThat(service.holdsAll("ABC123", Place.of("z2", "z2"), List.of("resident", "RESIDENT"), NOW)).isTrue();
+        assertThat(repository.countHeldTypes("SE", "ABC123", List.of("resident", "disabled"), "z1", "z1", NOW)).isEqualTo(1);
+        assertThat(repository.countHeldTypes("SE", "ABC123", List.of("resident", "disabled"), "z2", "z2", NOW)).isEqualTo(2);
+        assertThat(service.holdsAll("SE", "ABC123", Place.of("z1", "z1"), List.of("Resident", "disabled"), NOW)).isFalse();
+        assertThat(service.holdsAll("SE", "ABC123", Place.of("z2", "z2"), List.of("Resident", "DISABLED"), NOW)).isTrue();
+        assertThat(service.holdsAll("SE", "ABC123", Place.of("z2", "z2"), List.of("resident", "RESIDENT"), NOW)).isTrue();
     }
 }

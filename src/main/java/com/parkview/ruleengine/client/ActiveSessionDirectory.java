@@ -10,12 +10,12 @@ import java.util.UUID;
 public interface ActiveSessionDirectory {
 
     /**
-     * Start of the active (not ended, not voided) session of the plate at the site of {@code place}, in its zone when it has one
+     * Start of the active (not ended, not voided) session of the plate (with its country, ADR 0025 D9) at the site of {@code place}, in its zone when it has one
      * (a spot of a zone) and anywhere at the site when it has none (a spot without a zone); empty when there is none or the place
      * names no site.
      */
-    Optional<Instant> startOfActiveSession(String normalizedPlate, Place place);
+    Optional<Instant> startOfActiveSession(String country, String normalizedPlate, Place place);
 
     /** Id of that same active session (the one a new violation is linked to); empty when there is none. */
-    Optional<UUID> idOfActiveSession(String normalizedPlate, Place place);
+    Optional<UUID> idOfActiveSession(String country, String normalizedPlate, Place place);
 }

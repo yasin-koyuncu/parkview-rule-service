@@ -42,12 +42,13 @@ public class ViolationResolver {
     private final TransactionTemplate tx;
 
     /**
-     * The plate was just observed at {@code place} (the whole site when it names no zone); every open violation of it there other
-     * than {@code keepSpotId}/{@code keepType} no longer describes where it is and is resolved.
+     * The plate (of its registration country, ADR 0025 D9) was just observed at {@code place} (the whole site when it names no zone);
+     * every open violation of it there other than {@code keepSpotId}/{@code keepType} no longer describes where it is and is resolved.
      * Pass null for both to resolve all of them.
      */
-    public void resolveOthers(String plate, Place place, UUID keepSpotId, ViolationType keepType, ResolutionReason reason) {
-        for (Violation open : activeOf(plate, place)) {
+    public void resolveOthers(String country, String plate, Place place, UUID keepSpotId, ViolationType keepType,
+                              ResolutionReason reason) {
+        for (Violation open : activeOf(country, plate, place)) {
             boolean keep = open.getSpotId().equals(keepSpotId) && open.getViolationType() == keepType;
             if (!keep) {
                 resolve(open, reason);
@@ -86,15 +87,15 @@ public class ViolationResolver {
         return resolved;
     }
 
-    /** The open violations of the plate at the site of the place, only those in its zone when it names one. */
-    private List<Violation> activeOf(String plate, Place place) {
+    /** The open violations of the plate (with its country) at the site of the place, only those in its zone when it names one. */
+    private List<Violation> activeOf(String country, String plate, Place place) {
         return place.hasZone()
-                ? violations.findActiveByPlateAndSiteAndZone(plate, place.siteId(), place.zoneId())
-                : violations.findActiveByPlateAndSite(plate, place.siteId());
+                ? violations.findActiveByPlateAndSiteAndZone(country, plate, place.siteId(), place.zoneId())
+                : violations.findActiveByPlateAndSite(country, plate, place.siteId());
     }
 
     /**
-     * The session of the plate at the place (in its zone, when it had one) ended (session-service): the vehicle has left, so its
+     * The session of the plate (of its registration country) at the place (in its zone, when it had one) ended (session-service): the vehicle has left, so its
      * open violations there are resolved as LEFT, and none of them is fined. Idempotent: a redelivered event finds nothing open. A violation that already
      * has a fine stays as it is.
      *
@@ -106,14 +107,14 @@ public class ViolationResolver {
      * @param endedAt when the session ended, null when unknown (then every open violation of the plate there is resolved)
      * @return how many violations this call resolved
      */
-    public int resolveEnded(String plate, Place place, Instant endedAt) {
+    public int resolveEnded(String country, String plate, Place place, Instant endedAt) {
         Place target = place.hasSite() || !place.hasZone() ? place
                 : Place.of(zones.siteOf(place.zoneId()).orElse(null), place.zoneId());
         if (!target.hasSite()) {
             return 0;
         }
         int resolved = 0;
-        for (Violation open : activeOf(plate, target)) {
+        for (Violation open : activeOf(country, plate, target)) {
             if (endedAt != null && open.getLastSeenAt().isAfter(endedAt)) {
                 continue;
             }

@@ -83,6 +83,53 @@ class DetectionServiceTest {
                 .thenReturn(Optional.of(new BoundaryCheckResult(spot, 1.0, 1.0, insideLines)));
     }
 
+    private static VehicleDetectedEvent eventOfCountry(String country, String plate) {
+        return new VehicleDetectedEvent("cam-1", ZONE, plate, country, SQUARE, null, null, 0.9, 0.9, NOW.toEpochMilli(), null, null, null);
+    }
+
+    private Observation assessedObservation() {
+        ArgumentCaptor<Observation> captured = ArgumentCaptor.forClass(Observation.class);
+        verify(evaluator).assess(captured.capture());
+        return captured.getValue();
+    }
+
+    @Test
+    void anEventWithoutACountryIsASwedishPlate() {
+        parkedInSpot(true);
+        when(evaluator.assess(any(Observation.class))).thenReturn(Optional.of(new Finding(ViolationType.WRONG_PERMIT, "summary")));
+
+        service.process(eventOfCountry(null, PLATE));
+
+        assertThat(assessedObservation().plateCountry()).isEqualTo("SE");
+        verify(opener).confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", "summary", NOW);
+        verify(resolver).resolveOthers("SE", PLATE, PLACE, spot.id(), ViolationType.WRONG_PERMIT, ResolutionReason.CORRECTED);
+    }
+
+    @Test
+    void theObservationAndTheViolationCarryTheCountryOfThePlateNotTheOneOfTheZone() {
+        parkedInSpot(true);
+        when(evaluator.assess(any(Observation.class))).thenReturn(Optional.of(new Finding(ViolationType.WRONG_PERMIT, "summary")));
+
+        service.process(eventOfCountry("NO", PLATE));
+
+        Observation observation = assessedObservation();
+        assertThat(observation.zone().country()).isEqualTo("SE");      // the zone the car stands in is Swedish ...
+        assertThat(observation.plateCountry()).isEqualTo("NO");        // ... the plate is Norwegian
+        verify(opener).confirm(spot, ViolationType.WRONG_PERMIT, "NO", PLATE, "cam-1", "summary", NOW);
+        verify(resolver).resolveOthers("NO", PLATE, PLACE, spot.id(), ViolationType.WRONG_PERMIT, ResolutionReason.CORRECTED);
+        verify(opener, never()).confirm(any(), any(), eq("SE"), anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    void aCarThatLeftTheSpotsResolvesTheViolationsOfItsOwnCountryOnly() {
+        when(boundary.check(any(Polygon.class), eq(List.of(spot)))).thenReturn(Optional.empty());
+
+        service.process(eventOfCountry("NO", PLATE));
+
+        verify(resolver).resolveOthers("NO", PLATE, PLACE, null, null, ResolutionReason.LEFT);
+        verify(resolver, never()).resolveOthers(eq("SE"), anyString(), any(), any(), any(), any());
+    }
+
     @Test
     void aViolationIsConfirmedAndEverythingElseOfThePlateIsCorrected() {
         parkedInSpot(true);
@@ -91,8 +138,8 @@ class DetectionServiceTest {
         service.process(event("abc 123", SQUARE, null));
 
         InOrder order = inOrder(opener, resolver);
-        order.verify(opener).confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1", "summary", NOW);
-        order.verify(resolver).resolveOthers(PLATE, PLACE, spot.id(), ViolationType.WRONG_PERMIT, ResolutionReason.CORRECTED);
+        order.verify(opener).confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", "summary", NOW);
+        order.verify(resolver).resolveOthers("SE", PLATE, PLACE, spot.id(), ViolationType.WRONG_PERMIT, ResolutionReason.CORRECTED);
     }
 
     @Test
@@ -102,8 +149,8 @@ class DetectionServiceTest {
 
         service.process(event(PLATE, SQUARE, "car"));
 
-        verify(opener).confirm(spot, ViolationType.OVERSTAY, PLATE, "cam-1", "summary", NOW);
-        verify(resolver).resolveOthers(PLATE, PLACE, spot.id(), ViolationType.OVERSTAY, ResolutionReason.CORRECTED);
+        verify(opener).confirm(spot, ViolationType.OVERSTAY, "SE", PLATE, "cam-1", "summary", NOW);
+        verify(resolver).resolveOthers("SE", PLATE, PLACE, spot.id(), ViolationType.OVERSTAY, ResolutionReason.CORRECTED);
     }
 
     @Test
@@ -143,8 +190,8 @@ class DetectionServiceTest {
 
         service.process(event(PLATE, SQUARE, null));
 
-        verify(opener, never()).confirm(any(), any(), anyString(), anyString(), any(), any());
-        verify(resolver).resolveOthers(PLATE, PLACE, null, null, ResolutionReason.CORRECTED);
+        verify(opener, never()).confirm(any(), any(), anyString(), anyString(), anyString(), any(), any());
+        verify(resolver).resolveOthers("SE", PLATE, PLACE, null, null, ResolutionReason.CORRECTED);
     }
 
     @Test
@@ -153,7 +200,7 @@ class DetectionServiceTest {
 
         service.process(event(PLATE, SQUARE, null));
 
-        verify(resolver).resolveOthers(PLATE, PLACE, null, null, ResolutionReason.LEFT);
+        verify(resolver).resolveOthers("SE", PLATE, PLACE, null, null, ResolutionReason.LEFT);
         verifyNoInteractions(evaluator);
     }
 
@@ -161,7 +208,7 @@ class DetectionServiceTest {
     void anObservationAtASiteWithoutAZoneIsMatchedAgainstTheSpotsOfTheSite() {
         when(spotCache.spotsOf("s1", null)).thenReturn(List.of());
 
-        service.process(new VehicleDetectedEvent("cam-9", null, PLATE, SQUARE, null, null, 0.9, 0.9, NOW.toEpochMilli(), null, null, "s1"));
+        service.process(new VehicleDetectedEvent("cam-9", null, PLATE, null, SQUARE, null, null, 0.9, 0.9, NOW.toEpochMilli(), null, null, "s1"));
 
         verify(spotCache).spotsOf("s1", null);
         verifyNoInteractions(boundary, evaluator, opener, resolver);
@@ -205,7 +252,7 @@ class DetectionServiceTest {
         verify(spotCache).spotsOf(ZONE, viewId);
         verify(spotCache, never()).spotsOf(ZONE, null);
         verify(boundary, never()).check(any(Polygon.class), eq(List.of(spot)));
-        verify(opener).confirm(viewSpot, ViolationType.NO_PARKING, PLATE, "cam-1", "summary", NOW);
+        verify(opener).confirm(viewSpot, ViolationType.NO_PARKING, "SE", PLATE, "cam-1", "summary", NOW);
     }
 
     @Test
@@ -254,7 +301,7 @@ class DetectionServiceTest {
         ArgumentCaptor<Observation> captured = ArgumentCaptor.forClass(Observation.class);
         verify(evaluator).assess(captured.capture());
         assertThat(captured.getValue().at()).isEqualTo(seen);
-        verify(opener).confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1", "summary", seen);
+        verify(opener).confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", "summary", seen);
     }
 
     @Test
@@ -265,6 +312,6 @@ class DetectionServiceTest {
         service.process(eventAt(NOW.plusSeconds(3600)));
         service.process(new VehicleDetectedEvent("cam-1", ZONE, PLATE, SQUARE, null, null, 0.9, 0.9, 0L, null, null));
 
-        verify(opener, org.mockito.Mockito.times(2)).confirm(spot, ViolationType.WRONG_PERMIT, PLATE, "cam-1", "summary", NOW);
+        verify(opener, org.mockito.Mockito.times(2)).confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", "summary", NOW);
     }
 }

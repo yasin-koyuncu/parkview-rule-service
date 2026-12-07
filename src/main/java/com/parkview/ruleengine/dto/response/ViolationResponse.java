@@ -14,6 +14,7 @@ public record ViolationResponse(
         @Schema(description = "Zone of the spot; null for a spot without a zone") String zoneId,
         @Schema(description = "Site of the spot") String siteId,
         @Schema(description = "Normalised plate", example = "ABC123") String plate,
+        @Schema(description = "Registration country of the plate, ISO 3166-1 alpha-2 upper case (ADR 0025 D9)", example = "SE") String country,
         @Schema(description = "Owner of the plate when it is registered to a user") UUID userId,
         ViolationType violationType,
         Instant detectedAt,

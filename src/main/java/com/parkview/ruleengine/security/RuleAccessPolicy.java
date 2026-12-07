@@ -44,8 +44,9 @@ public class RuleAccessPolicy extends AccessPolicy {
         return zoneId == null ? null : zones.siteOf(zoneId).orElse(null);
     }
 
-    public void requirePlate(AuthenticatedUser user, String plate) {
-        if (!canAccessPlate(user, plate)) {
+    /** Like {@link #requirePlate(AuthenticatedUser, String, String, java.util.function.Supplier)} with the plates of the caller from the directory. */
+    public void requirePlate(AuthenticatedUser user, String country, String plate) {
+        if (!canAccessPlate(user, country, plate)) {
             throw new AccessDeniedException("No access to plate");
         }
     }
@@ -60,10 +61,13 @@ public class RuleAccessPolicy extends AccessPolicy {
     }
 
     /**
-     * May this caller address the plate at all: staff always (the lists of a plate are then limited to their sites, see
-     * {@link #siteScopeOf}), drivers only their own.
+     * May this caller address the plate of that registration country at all: staff always (the lists of a plate are then limited to
+     * their sites, see {@link #siteScopeOf}), drivers only a plate they registered in that country (ADR 0025 D9): the same text in
+     * another country is not theirs.
+     *
+     * @param country the registration country of the plate; blank or {@code null} means {@code SE}
      */
-    public boolean canAccessPlate(AuthenticatedUser user, String plate) {
-        return canAccessPlate(user, plate, () -> plateDirectory.platesOf(user.userId()));
+    public boolean canAccessPlate(AuthenticatedUser user, String country, String plate) {
+        return canAccessPlate(user, country, plate, () -> plateDirectory.countryPlateKeysOf(user.userId()));
     }
 }

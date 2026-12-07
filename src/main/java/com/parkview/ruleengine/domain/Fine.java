@@ -37,6 +37,10 @@ public class Fine {
     @Column(nullable = false)
     private String plate;
 
+    /** The registration country of the plate, ISO 3166-1 alpha-2 upper case (ADR 0025 D9); copied from the violation, kept when the plate is anonymised. */
+    @Column(nullable = false, updatable = false)
+    private String country;
+
     @Column(name = "site_id", nullable = false)
     private String siteId;
 
@@ -100,6 +104,7 @@ public class Fine {
     public static Fine issue(Violation violation, BigDecimal amount, String currency, UUID userId, Instant issuedAt) {
         Fine fine = new Fine();
         fine.plate = violation.getPlate();
+        fine.country = violation.getCountry();
         fine.siteId = violation.getSiteId();
         fine.zoneId = violation.getZoneId();
         fine.reason = violation.getViolationType();

@@ -4,6 +4,7 @@ import com.parkview.platform.security.Plates;
 import com.parkview.ruleengine.dto.response.ViolationResponse;
 import com.parkview.ruleengine.mapper.ViolationMapper;
 import com.parkview.ruleengine.security.RuleAccessPolicy;
+import com.parkview.ruleengine.util.PlateCountries;
 import com.parkview.platform.security.servlet.AuthenticatedUser;
 import com.parkview.platform.security.servlet.CurrentUser;
 import com.parkview.ruleengine.service.violation.ViolationQueryService;
@@ -13,6 +14,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
@@ -79,23 +81,29 @@ public class ViolationController {
     @GetMapping("/plate/{plate}")
     @PreAuthorize("hasRole('DRIVER') or hasAuthority('violation:read')")
     @Operation(summary = "All violations of a plate",
-            description = "Newest first. Drivers may only query plates they have registered; operators and administrators holding "
-                    + "violation:read any plate, an operator seeing only the violations at their sites. Only callers with violation:read get imagePath.")
+            description = "Newest first. A plate is its text and its registration country (country, default SE): the same text in another "
+                    + "country is another plate. Drivers may only query plates they have registered (in that country); operators and administrators "
+                    + "holding violation:read any plate, an operator seeing only the violations at their sites. Only callers with violation:read get imagePath.")
     @ApiResponse(responseCode = "200", description = "A page of violations; the total is in the X-Total-Count header")
     @ApiResponse(responseCode = "403", description = "A driver asked for a plate that is not theirs")
     public ResponseEntity<List<ViolationResponse>> getByPlate(
             @PathVariable String plate,
+            @Parameter(description = "Registration country of the plate, ISO 3166-1 alpha-2; default SE (ADR 0025 D9). Not the country of a site.",
+                    example = "SE")
+            @RequestParam(required = false) @Pattern(regexp = PlateCountries.PARAMETER_PATTERN, message = "{parkview.constraints.countryCode}")
+            String country,
             @Parameter(description = "Zero-based page") @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Page size, at most 500") @RequestParam(defaultValue = "100") int size) {
         AuthenticatedUser user = currentUser.require();
-        accessPolicy.requirePlate(user, plate);
+        String plateCountry = PlateCountries.of(country);
+        accessPolicy.requirePlate(user, plateCountry, plate);
         String normalized = Plates.normalizeOrNull(plate);
         var pageable = PagedResponses.pageable(page, size, NEWEST_FIRST);
         boolean withImagePath = currentUser.hasAuthority(EVIDENCE_PERMISSION);
         List<String> sites = accessPolicy.siteScopeOf(user).orElse(null);
         return PagedResponses.of((sites != null
-                ? violationQuery.byPlateInSites(normalized, sites, pageable)
-                : violationQuery.byPlate(normalized, pageable))
+                ? violationQuery.byPlateInSites(plateCountry, normalized, sites, pageable)
+                : violationQuery.byPlate(plateCountry, normalized, pageable))
                 .map(v -> ViolationMapper.toResponse(v, withImagePath)));
     }
 

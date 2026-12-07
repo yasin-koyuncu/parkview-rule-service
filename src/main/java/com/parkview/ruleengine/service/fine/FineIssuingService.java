@@ -67,15 +67,15 @@ public class FineIssuingService {
         Instant now = clock.instant();
         UUID owner = violation.getUserId() != null
                 ? violation.getUserId()
-                : plateOwners.ownerOf(violation.getPlate()).orElse(null);
+                : plateOwners.ownerOf(violation.getCountry(), violation.getPlate()).orElse(null);
 
         Fine fine = fines.save(Fine.issue(violation, amount, currency, owner, now));
         violation.markFined(fine.getId(), now);
 
         evidence.record(fine, violation);
         events.issued(fine, violation, owner, now);
-        log.info("Fine {} issued: {} {} ({}) for plate {} at site {} zone {}", fine.getId(), fine.getAmount(), fine.getCurrency(),
-                fine.getReason(), Plates.mask(fine.getPlate()), fine.getSiteId(), fine.getZoneId());
+        log.info("Fine {} issued: {} {} ({}) for plate {}:{} at site {} zone {}", fine.getId(), fine.getAmount(), fine.getCurrency(),
+                fine.getReason(), fine.getCountry(), Plates.mask(fine.getPlate()), fine.getSiteId(), fine.getZoneId());
         return Optional.of(fine);
     }
 }

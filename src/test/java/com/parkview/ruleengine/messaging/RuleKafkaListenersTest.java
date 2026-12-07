@@ -76,7 +76,7 @@ class RuleKafkaListenersTest {
     void aSessionEndResolvesTheViolationsOfThePlate() {
         listeners.onEvent(record("parkview.session", "session.ended", "{\"plate\":\"abc 123\",\"zoneId\":\"z1\"}"));
 
-        verify(violations).resolveEnded("ABC123", Place.of(null, "z1"), null);
+        verify(violations).resolveEnded("SE", "ABC123", Place.of(null, "z1"), null);
     }
 
     @Test

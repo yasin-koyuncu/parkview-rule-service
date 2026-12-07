@@ -55,6 +55,10 @@ public class DetectionView {
     @Column(name = "at")
     private Instant at;
 
+    /** The registration country of the plate, the last column of the view (ADR 0025 D9); null from a view that predates it, read as SE. */
+    @Column(name = "country")
+    private String country;
+
     @Override
     public boolean equals(Object o) {
         return this == o || (o instanceof DetectionView other && id != null && id.equals(other.id));
