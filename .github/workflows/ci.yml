@@ -1,9 +1,18 @@
 name: CI
 
 on:
+  # A pull request is tested when it is opened and when it changes; the push to develop would test the same code again, so only
+  # master (the release) is tested on push. Documentation alone does not start a run.
   push:
-    branches: [master, develop]
+    branches: [master]
+    paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
+    paths-ignore: ["docs/**", "**/*.md"]
+
+# A newer run of the same branch or pull request replaces the older one that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -12,6 +21,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
