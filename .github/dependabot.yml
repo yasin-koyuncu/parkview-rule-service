@@ -1,12 +1,13 @@
 version: 2
 # Pull requests target develop, the development branch. Dependabot reads this file from the DEFAULT branch (master), so a change made
 # on develop takes effect after the next merge of develop into master.
+# Monthly, not weekly: every pull request of Dependabot also costs minutes of Actions (a run of its own and one of CI).
 updates:
   - package-ecosystem: "maven"
     directory: "/"
     target-branch: "develop"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
@@ -22,7 +23,7 @@ updates:
     directory: "/"
     target-branch: "develop"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
     ignore:
       # the JDK is pinned by the platform (21, the gateway 24): a base image must not move it
       - dependency-name: "eclipse-temurin"
@@ -34,7 +35,7 @@ updates:
     directory: "/"
     target-branch: "develop"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
     groups:
       actions:
         patterns: ["*"]
