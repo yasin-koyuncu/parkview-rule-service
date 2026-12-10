@@ -4,6 +4,11 @@ import com.parkview.ruleengine.client.ActiveSessionDirectory;
 import com.parkview.ruleengine.client.PlateOwnerDirectory;
 import com.parkview.ruleengine.client.SiteDirectory;
 import com.parkview.ruleengine.client.ZoneDirectory;
+import com.parkview.ruleengine.country.CountryRulesRegistry;
+import com.parkview.ruleengine.country.GenericRules;
+import com.parkview.ruleengine.country.SwedishRules;
+import com.parkview.ruleengine.domain.value.ZoneInfo;
+import com.parkview.ruleengine.service.cache.RuleCacheService;
 import com.parkview.ruleengine.messaging.RuleEvents;
 import com.parkview.ruleengine.domain.Violation;
 import com.parkview.ruleengine.domain.type.ViolationType;
@@ -26,6 +31,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -56,13 +62,15 @@ class ViolationOpenerTest {
     private final SiteDirectory sites = mock(SiteDirectory.class);
     private final ActiveSessionDirectory sessions = mock(ActiveSessionDirectory.class);
     private final OutboxService events = mock(OutboxService.class);
+    private final RuleCacheService places = mock(RuleCacheService.class);
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private ViolationOpener opener;
 
     @BeforeEach
     void setUp() {
         opener = new ViolationOpener(violations, owners, sessions, new ViolationEvents(events, zones, sites), new FineHistory(fines),
-                TestFixtures.properties(), new EngineMetrics(registry), Clock.fixed(NOW, ZoneOffset.UTC), TestTransactions.template());
+                places, new CountryRulesRegistry(List.of(new SwedishRules()), new GenericRules()), TestFixtures.properties(), new EngineMetrics(registry), Clock.fixed(NOW, ZoneOffset.UTC), TestTransactions.template());
+        when(places.placeOf(any())).thenReturn(new ZoneInfo("Storgatan 1", 0, "SE", ZoneId.of("Europe/Stockholm")));
         when(owners.ownerOf(anyString(), anyString())).thenReturn(Optional.empty());
         when(zones.addressOf(anyString())).thenReturn(Optional.empty());
         when(violations.saveAndFlush(any(Violation.class))).thenAnswer(inv -> {
@@ -333,6 +341,56 @@ class ViolationOpenerTest {
     void withoutARecentFineANewViolationIsOpenedAsBefore() {
         ParkingSpot spot = TestFixtures.spot("permit", "resident", null, null);
         when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", null, NOW);
+
+        verify(violations).saveAndFlush(any(Violation.class));
+    }
+
+    // NOW is 12:00 in Stockholm on 2026-10-09.
+
+    @Test
+    void inSwedenAFineEarlierTheSameCalendarDayBlocksANewViolationEvenAfterSixHours() {
+        ParkingSpot spot = TestFixtures.spot("permit", "resident", null, null);
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        // 04:00 local time, eight hours ago
+        when(fines.issuedAtOfZone("SE", PLATE, ZONE, ViolationType.WRONG_PERMIT, NOW.minus(Duration.ofDays(5)))).thenReturn(List.of(NOW.minus(Duration.ofHours(8))));
+
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", null, NOW);
+
+        verify(violations, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void inSwedenAFineOnAnEarlierCalendarDayAllowsANewViolation() {
+        ParkingSpot spot = TestFixtures.spot("permit", "resident", null, null);
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        // 23:00 local time the evening before, thirteen hours ago
+        when(fines.issuedAtOfZone("SE", PLATE, ZONE, ViolationType.WRONG_PERMIT, NOW.minus(Duration.ofDays(5)))).thenReturn(List.of(NOW.minus(Duration.ofHours(13))));
+
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", null, NOW);
+
+        verify(violations).saveAndFlush(any(Violation.class));
+    }
+
+    @Test
+    void inSwedenNoMoreThanFiveFinesForTheSameOffence() {
+        ParkingSpot spot = TestFixtures.spot("permit", "resident", null, null);
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        when(fines.issuedAtOfZone("SE", PLATE, ZONE, ViolationType.WRONG_PERMIT, NOW.minus(Duration.ofDays(5)))).thenReturn(List.of(
+                NOW.minus(Duration.ofDays(4)), NOW.minus(Duration.ofDays(3)), NOW.minus(Duration.ofDays(2)), NOW.minus(Duration.ofDays(1)), NOW.minus(Duration.ofDays(4)).minusSeconds(1)));
+
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", null, NOW);
+
+        verify(violations, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void aPlaceInAnotherCountryHasOnlyTheEnginesSixHourBlock() {
+        ParkingSpot spot = TestFixtures.spot("permit", "resident", null, null);
+        when(places.placeOf(any())).thenReturn(new ZoneInfo("Storgata 1", 0, "NO", ZoneId.of("Europe/Oslo")));
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        when(fines.issuedAtOfZone("SE", PLATE, ZONE, ViolationType.WRONG_PERMIT, NOW.minus(Duration.ofDays(5)))).thenReturn(List.of(NOW.minus(Duration.ofHours(8))));
 
         opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", null, NOW);
 

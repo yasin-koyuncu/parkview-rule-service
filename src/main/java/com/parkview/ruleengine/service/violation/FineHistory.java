@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.List;
 
 /** What the violation lifecycle needs to know about fines already issued, so that {@link FineRepository} stays out of the lifecycle classes. */
 @Component
@@ -24,5 +25,12 @@ class FineHistory {
                 ? fines.existsByCountryAndPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual(country, plate, place.zoneId(), type, since)
                 : fines.existsByCountryAndPlateAndSiteIdAndZoneIdIsNullAndReasonAndIssuedAtGreaterThanEqual(country, plate, place.siteId(),
                         type, since);
+    }
+
+    /** When the plate was fined for the reason at the place since {@code since} (same scope as {@link #finedRecently}), voided or not. */
+    List<Instant> finesSince(Place place, ViolationType type, String country, String plate, Instant since) {
+        return place.hasZone()
+                ? fines.issuedAtOfZone(country, plate, place.zoneId(), type, since)
+                : fines.issuedAtOfSite(country, plate, place.siteId(), type, since);
     }
 }
