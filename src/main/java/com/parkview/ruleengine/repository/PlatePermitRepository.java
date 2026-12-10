@@ -7,9 +7,18 @@ import org.springframework.data.jpa.repository.Query;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 
 public interface PlatePermitRepository extends JpaRepository<PlatePermit, UUID>, JpaSpecificationExecutor<PlatePermit> {
+
+    /** The permits of one plate that have not ended at {@code now} (valid now or in the future), oldest start first. */
+    @Query("""
+            select p from PlatePermit p
+            where p.country = :country and p.plate = :plate and (p.validTo is null or p.validTo > :now)
+            order by p.validFrom, p.id
+            """)
+    List<PlatePermit> currentOf(String country, String plate, Instant now);
 
     /**
      * How many of the given (lower-case) permit types the plate of the country holds in a zone of a site: a permit of the type

@@ -3,6 +3,8 @@ package com.parkview.ruleengine.controller;
 import com.parkview.ruleengine.domain.PlatePermit;
 import com.parkview.ruleengine.dto.request.CreatePermitRequest;
 import com.parkview.ruleengine.client.ZoneDirectory;
+import com.parkview.ruleengine.dto.response.MyPermitResponse;
+import com.parkview.ruleengine.service.violation.MyPermitService;
 import com.parkview.ruleengine.service.violation.PermitService;
 import com.parkview.platform.web.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,6 +62,9 @@ class PermitControllerTest {
 
     @MockitoBean
     PermitService permitService;
+
+    @MockitoBean
+    MyPermitService myPermitService;
 
     private PlatePermit zonePermit;
     private PlatePermit globalPermit;
@@ -327,5 +332,28 @@ class PermitControllerTest {
                 .andExpect(status().isNoContent());
         mvc.perform(delete("/api/v1/permits/{id}", unknown).with(user("admin", List.of(), List.of())))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aDriverSeesThePermitsOfTheirOwnPlatesOnly() throws Exception {
+        when(myPermitService.of(any())).thenReturn(List.of(new MyPermitResponse(UUID.randomUUID(), "ABC123", "SE", "resident", "s1", "z1", "Storgatan 1", T, null)));
+
+        mvc.perform(get("/api/v1/permits/mine").with(user("driver", List.of("ABC123", "NO:AB 12345"), List.of())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].plate").value("ABC123"))
+                .andExpect(jsonPath("$[0].place").value("Storgatan 1"))
+                .andExpect(jsonPath("$[0].createdBy").doesNotExist());
+
+        // the plates come from the caller's directory entry, as COUNTRY:PLATE keys, not from the request
+        org.mockito.ArgumentCaptor<java.util.Collection<String>> keys = org.mockito.ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(myPermitService).of(keys.capture());
+        org.assertj.core.api.Assertions.assertThat(keys.getValue()).containsExactlyInAnyOrder("SE:ABC123", "NO:AB12345");
+    }
+
+    @Test
+    void staffAndAnonymousCannotUseTheDriverList() throws Exception {
+        mvc.perform(get("/api/v1/permits/mine")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/permits/mine").with(user("operator", List.of(), List.of("z1")))).andExpect(status().isForbidden());
+        verify(myPermitService, never()).of(any());
     }
 }
