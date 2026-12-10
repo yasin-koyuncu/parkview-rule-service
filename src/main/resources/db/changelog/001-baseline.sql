@@ -163,6 +163,8 @@ create index fine_public_lookups_fine_at_idx on fine_public_lookups (fine_id, at
 create index fine_public_lookups_at_idx on fine_public_lookups (at);
 
 -- Permits that allow a plate (of its country) to park in spots that require a given permit type. site_id null = every site, zone_id null = the whole site.
+-- spot_id (reserved parking) narrows the permit to one spot: it then covers that spot and no other, and site_id and zone_id are those of the spot (a plain
+-- column: the spot lives in parking-mapping-service, no foreign key). Several permits (plates) may name the same spot, one plate may hold several.
 create table plate_permits (
   id           uuid primary key default gen_random_uuid(),
   plate        text        not null,
@@ -170,17 +172,20 @@ create table plate_permits (
   permit_type  text        not null,
   site_id      text,
   zone_id      text,
+  spot_id      uuid,
   valid_from   timestamptz not null default now(),
   valid_to     timestamptz,
   created_by   text        not null,
   created_at   timestamptz not null default now(),
   constraint plate_permits_country_check check (country ~ '^[A-Z]{2}$'),
-  constraint plate_permits_valid_range check (valid_to is null or valid_to > valid_from)
+  constraint plate_permits_valid_range check (valid_to is null or valid_to > valid_from),
+  constraint plate_permits_spot_site check (spot_id is null or site_id is not null)
 );
 
 create index plate_permits_plate_idx on plate_permits (country, plate);
 create index plate_permits_site_idx  on plate_permits (site_id);
 create index plate_permits_zone_idx  on plate_permits (zone_id);
+create index plate_permits_spot_idx  on plate_permits (spot_id) where spot_id is not null;
 
 -- An open or closed breach of a parking rule by one plate in one spot. spot_id and zone_id point into parking-mapping-service (no foreign
 -- key), user_id is the driver who registered the plate (plain column, identity owns the account).

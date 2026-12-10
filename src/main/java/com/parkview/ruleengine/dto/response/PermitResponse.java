@@ -13,6 +13,7 @@ public record PermitResponse(
         @Schema(example = "resident") String permitType,
         @Schema(description = "Site the permit is valid at; null means every site") String siteId,
         @Schema(description = "Zone the permit is valid in; null means the whole site (or every site)") String zoneId,
+        @Schema(description = "Reserved parking: the one spot the permit covers; null means it is not tied to a spot") UUID spotId,
         Instant validFrom,
         @Schema(description = "End of validity (exclusive); null means unlimited") Instant validTo,
         String createdBy,

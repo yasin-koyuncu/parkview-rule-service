@@ -4,8 +4,10 @@ import com.parkview.platform.domain.Place;
 import com.parkview.platform.domain.Strings;
 import com.parkview.platform.security.Plates;
 import com.parkview.ruleengine.util.PlateCountries;
+import com.parkview.ruleengine.client.SpotDirectory;
 import com.parkview.ruleengine.client.ZoneDirectory;
 import com.parkview.ruleengine.domain.PlatePermit;
+import com.parkview.ruleengine.domain.value.SpotRef;
 import com.parkview.ruleengine.dto.request.CreatePermitRequest;
 import com.parkview.ruleengine.engine.PermitDirectory;
 import com.parkview.ruleengine.repository.PlatePermitRepository;
@@ -41,6 +43,7 @@ public class PermitService implements PermitDirectory {
 
     private final PlatePermitRepository repository;
     private final ZoneDirectory zones;
+    private final SpotDirectory spots;
     private final Clock clock;
 
     /**
@@ -51,26 +54,54 @@ public class PermitService implements PermitDirectory {
      */
     @Override
     @Transactional(readOnly = true)
-    public boolean holdsAll(String country, String normalizedPlate, Place place, Collection<String> permitTypes, Instant at) {
+    public boolean holdsAll(String country, String normalizedPlate, Place place, UUID spotId, Collection<String> permitTypes, Instant at) {
         Set<String> required = permitTypes.stream().map(t -> t.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
         if (required.isEmpty()) {
             return true;
         }
+        UUID spot = spotId != null ? spotId : PlatePermitRepository.NO_SPOT;
         long held = place.hasZone()
-                ? repository.countHeldTypes(country, normalizedPlate, required, place.siteId(), place.zoneId(), at)
-                : repository.countHeldTypesAtSite(country, normalizedPlate, required, place.siteId(), at);
+                ? repository.countHeldTypes(country, normalizedPlate, required, place.siteId(), place.zoneId(), spot, at)
+                : repository.countHeldTypesAtSite(country, normalizedPlate, required, place.siteId(), spot, at);
         return held == required.size();
     }
 
+    /** Where a new permit is valid: a site (null: every site), a zone of it (null: the whole site) and, for reserved parking, one spot. */
+    private record Target(String siteId, String zoneId, UUID spotId) {
+    }
+
     /**
-     * The site a new permit is for: the site of its zone when it names one (a zone of another site than {@code siteId} is
-     * refused), else {@code siteId}; null for a permit valid at every site.
+     * The site a new permit is for: the site of its spot when it names one, else the site of its zone when it names one (a zone of another site than
+     * {@code siteId} is refused), else {@code siteId}; null for a permit valid at every site.
      *
-     * @throws ResourceNotFoundException when the zone is not known
-     * @throws BusinessRuleException     {@code zone.otherSite} when the zone does not belong to the given site
+     * @throws ResourceNotFoundException when the spot or the zone is not known
+     * @throws BusinessRuleException     {@code spot.otherPlace} when the spot is not in the given site or zone, {@code zone.otherSite} when the
+     *                                   zone does not belong to the given site
      */
     @Transactional(readOnly = true)
     public String siteOf(CreatePermitRequest request) {
+        return targetOf(request).siteId();
+    }
+
+    /**
+     * A permit for a spot (reserved parking) takes the site and the zone of the spot, so every list and access check that works on site and zone
+     * sees it where the spot is; a site or zone in the request must agree with the spot.
+     */
+    private Target targetOf(CreatePermitRequest request) {
+        UUID spotId = request.spotId();
+        if (spotId == null) {
+            return new Target(siteOfPlace(request), Strings.blankToNull(request.zoneId()), null);
+        }
+        SpotRef spot = spots.spotOf(spotId).orElseThrow(() -> new ResourceNotFoundException("Spot", spotId));
+        String site = Strings.blankToNull(request.siteId());
+        String zone = Strings.blankToNull(request.zoneId());
+        if ((site != null && !site.equals(spot.siteId())) || (zone != null && !zone.equals(spot.zoneId()))) {
+            throw BusinessRuleException.coded("spot.otherPlace", "The spot is not in that site or zone");
+        }
+        return new Target(spot.siteId(), spot.zoneId(), spotId);
+    }
+
+    private String siteOfPlace(CreatePermitRequest request) {
         Place requested = Place.of(request.siteId(), request.zoneId());
         if (!requested.hasZone()) {
             return requested.siteId();
@@ -94,12 +125,12 @@ public class PermitService implements PermitDirectory {
         if (request.validTo() != null && !request.validTo().isAfter(validFrom)) {
             throw BusinessRuleException.coded("permit.validToNotAfterValidFrom", "validTo must be after validFrom");
         }
-        String zoneId = Strings.blankToNull(request.zoneId());
-        String siteId = siteOf(request);
+        Target target = targetOf(request);
         PlatePermit permit = repository.save(PlatePermit.grant(
-                plate, country, request.permitType(), siteId, zoneId, validFrom, request.validTo(), createdBy));
-        log.info("Permit {} granted ({} for plate {}:{}, site {}, zone {})", permit.getId(), permit.getPermitType(),
-                country, Plates.mask(plate), siteId == null ? "all" : siteId, zoneId == null ? "all" : zoneId);
+                plate, country, request.permitType(), target.siteId(), target.zoneId(), target.spotId(), validFrom, request.validTo(), createdBy));
+        log.info("Permit {} granted ({} for plate {}:{}, site {}, zone {}, spot {})", permit.getId(), permit.getPermitType(),
+                country, Plates.mask(plate), target.siteId() == null ? "all" : target.siteId(), target.zoneId() == null ? "all" : target.zoneId(),
+                target.spotId() == null ? "all" : target.spotId());
         return permit;
     }
 

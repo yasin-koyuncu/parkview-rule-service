@@ -1,6 +1,7 @@
 package com.parkview.ruleengine.persistence;
 
 import com.parkview.platform.domain.Place;
+import com.parkview.ruleengine.client.SpotDirectory;
 import com.parkview.ruleengine.client.ZoneDirectory;
 import com.parkview.ruleengine.domain.PlatePermit;
 import com.parkview.ruleengine.dto.request.CreatePermitRequest;
@@ -27,6 +28,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -57,6 +59,8 @@ class PlatePermitRepositoryTest {
     /** PermitService asks it for the site of a zone; the tests use zone ids that are their own site. */
     @MockitoBean
     ZoneDirectory zoneDirectory;
+    @MockitoBean
+    SpotDirectory spotDirectory;
     @Autowired
     PlatePermitRepository repository;
     @Autowired
@@ -75,7 +79,7 @@ class PlatePermitRepositoryTest {
     }
 
     private boolean holds(String plate, String type, String zone, Instant at) {
-        return repository.countHeldTypes("SE", plate, List.of(type.toLowerCase(Locale.ROOT)), zone, zone, at) == 1;
+        return repository.countHeldTypes("SE", plate, List.of(type.toLowerCase(Locale.ROOT)), zone, zone, PlatePermitRepository.NO_SPOT, at) == 1;
     }
 
     @Test
@@ -153,7 +157,7 @@ class PlatePermitRepositoryTest {
         grant("ABC123", "resident", "z1", NOW.minusSeconds(60), null);
 
         assertThat(holds("ABC123", "resident", "z1", NOW)).isTrue();
-        assertThat(repository.countHeldTypes("NO", "ABC123", List.of("resident"), "z1", "z1", NOW)).isZero();
+        assertThat(repository.countHeldTypes("NO", "ABC123", List.of("resident"), "z1", "z1", PlatePermitRepository.NO_SPOT, NOW)).isZero();
         assertThat(service.holdsAll("NO", "ABC123", Place.of("z1", "z1"), List.of("resident"), NOW)).isFalse();
     }
 
@@ -161,8 +165,8 @@ class PlatePermitRepositoryTest {
     void aPermitIsGrantedToAPlateOfAnotherCountryAndCoversThatPlateOnly() {
         service.grant(new CreatePermitRequest("AB 12345", "resident", "z1", null, null, null, "NO"), "op");
 
-        assertThat(repository.countHeldTypes("NO", "AB12345", List.of("resident"), "z1", "z1", NOW)).isEqualTo(1);
-        assertThat(repository.countHeldTypes("SE", "AB12345", List.of("resident"), "z1", "z1", NOW)).isZero();
+        assertThat(repository.countHeldTypes("NO", "AB12345", List.of("resident"), "z1", "z1", PlatePermitRepository.NO_SPOT, NOW)).isEqualTo(1);
+        assertThat(repository.countHeldTypes("SE", "AB12345", List.of("resident"), "z1", "z1", PlatePermitRepository.NO_SPOT, NOW)).isZero();
         repository.flush();
         assertThat(jdbc.queryForObject("select country from plate_permits where plate = 'AB12345'", String.class)).isEqualTo("NO");
     }
@@ -211,10 +215,78 @@ class PlatePermitRepositoryTest {
         grant("ABC123", "resident", null, NOW.minusSeconds(60), null);
         grant("ABC123", "disabled", "z2", NOW.minusSeconds(60), null);
 
-        assertThat(repository.countHeldTypes("SE", "ABC123", List.of("resident", "disabled"), "z1", "z1", NOW)).isEqualTo(1);
-        assertThat(repository.countHeldTypes("SE", "ABC123", List.of("resident", "disabled"), "z2", "z2", NOW)).isEqualTo(2);
+        assertThat(repository.countHeldTypes("SE", "ABC123", List.of("resident", "disabled"), "z1", "z1", PlatePermitRepository.NO_SPOT, NOW)).isEqualTo(1);
+        assertThat(repository.countHeldTypes("SE", "ABC123", List.of("resident", "disabled"), "z2", "z2", PlatePermitRepository.NO_SPOT, NOW)).isEqualTo(2);
         assertThat(service.holdsAll("SE", "ABC123", Place.of("z1", "z1"), List.of("Resident", "disabled"), NOW)).isFalse();
         assertThat(service.holdsAll("SE", "ABC123", Place.of("z2", "z2"), List.of("Resident", "DISABLED"), NOW)).isTrue();
         assertThat(service.holdsAll("SE", "ABC123", Place.of("z2", "z2"), List.of("resident", "RESIDENT"), NOW)).isTrue();
+    }
+
+    // ---- reserved parking: a permit tied to one spot ----------------------------------------------------
+
+    private static final UUID SPOT_A = UUID.fromString("00000000-0000-0000-0000-00000000000a");
+    private static final UUID SPOT_B = UUID.fromString("00000000-0000-0000-0000-00000000000b");
+
+    private PlatePermit grantForSpot(String plate, String type, UUID spot) {
+        return repository.saveAndFlush(PlatePermit.grant(plate, "SE", type, "z1", "z1", spot, NOW.minusSeconds(60), null, "operator-1"));
+    }
+
+    private boolean holdsAt(String plate, UUID spot) {
+        return repository.countHeldTypes("SE", plate, List.of("resident"), "z1", "z1", spot == null ? PlatePermitRepository.NO_SPOT : spot, NOW) == 1;
+    }
+
+    @Test
+    void aPermitOfASpotCoversThatSpotAndNoOther() {
+        grantForSpot("ABC123", "resident", SPOT_A);
+
+        assertThat(holdsAt("ABC123", SPOT_A)).isTrue();
+        assertThat(holdsAt("ABC123", SPOT_B)).isFalse();
+        // and not the zone as a whole, where the spot is not known (a parking status)
+        assertThat(holdsAt("ABC123", null)).isFalse();
+    }
+
+    @Test
+    void aPermitWithoutASpotStillCoversEverySpotOfTheZone() {
+        grant("ABC123", "resident", "z1", NOW.minusSeconds(60), null);
+
+        assertThat(holdsAt("ABC123", SPOT_A)).isTrue();
+        assertThat(holdsAt("ABC123", SPOT_B)).isTrue();
+        assertThat(holdsAt("ABC123", null)).isTrue();
+    }
+
+    @Test
+    void severalPlatesMayShareASpotAndOnePlateMayHoldSeveralSpots() {
+        grantForSpot("ABC123", "resident", SPOT_A);
+        grantForSpot("XYZ789", "resident", SPOT_A);
+        grantForSpot("ABC123", "resident", SPOT_B);
+
+        assertThat(holdsAt("ABC123", SPOT_A)).isTrue();
+        assertThat(holdsAt("XYZ789", SPOT_A)).isTrue();
+        assertThat(holdsAt("ABC123", SPOT_B)).isTrue();
+        assertThat(holdsAt("XYZ789", SPOT_B)).isFalse();
+    }
+
+    @Test
+    void aSpotPermitAtASpotWithoutAZoneIsAskedAboutBySite() {
+        repository.saveAndFlush(PlatePermit.grant("ABC123", "SE", "resident", "s1", null, SPOT_A, NOW.minusSeconds(60), null, "operator-1"));
+
+        assertThat(repository.countHeldTypesAtSite("SE", "ABC123", List.of("resident"), "s1", SPOT_A, NOW)).isEqualTo(1);
+        assertThat(repository.countHeldTypesAtSite("SE", "ABC123", List.of("resident"), "s1", SPOT_B, NOW)).isZero();
+    }
+
+    @Test
+    void theSpotIsStoredAndTheDatabaseRefusesASpotWithoutASite() {
+        PlatePermit saved = grantForSpot("ABC123", "resident", SPOT_A);
+
+        assertThat(repository.findById(saved.getId()).orElseThrow().getSpotId()).isEqualTo(SPOT_A);
+        assertThatThrownBy(() -> jdbc.update("insert into plate_permits (plate, permit_type, spot_id, created_by) values ('ABC123', 'resident', ?, 'x')", SPOT_A))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void currentPermitsOfAPlateIncludeTheSpotOnes() {
+        grantForSpot("ABC123", "resident", SPOT_A);
+
+        assertThat(repository.currentOf("SE", "ABC123", NOW)).extracting(PlatePermit::getSpotId).containsExactly(SPOT_A);
     }
 }

@@ -1,5 +1,6 @@
 package com.parkview.ruleengine.service.violation;
 
+import com.parkview.ruleengine.client.SpotDirectory;
 import com.parkview.ruleengine.domain.PlatePermit;
 import com.parkview.ruleengine.dto.response.MyPermitResponse;
 import com.parkview.ruleengine.repository.PlatePermitRepository;
@@ -24,6 +25,7 @@ public class MyPermitService {
 
     private final PlatePermitRepository repository;
     private final RuleCacheService places;
+    private final SpotDirectory spots;
     private final Clock clock;
 
     /** @param plateKeys {@code COUNTRY:PLATE} keys of the caller's plates ({@code Plates.key}) */
@@ -47,7 +49,9 @@ public class MyPermitService {
     private MyPermitResponse toResponse(PlatePermit p) {
         String place = p.getZoneId() != null ? addressOf(places.zoneOf(p.getZoneId()).address())
                 : p.getSiteId() != null ? addressOf(places.siteOf(p.getSiteId()).address()) : null;
-        return new MyPermitResponse(p.getId(), p.getPlate(), p.getCountry(), p.getPermitType(), p.getSiteId(), p.getZoneId(), place, p.getValidFrom(), p.getValidTo());
+        String spotLabel = p.getSpotId() == null ? null : spots.spotNumberOf(p.getSpotId()).filter(n -> !n.isBlank()).orElse(null);
+        return new MyPermitResponse(p.getId(), p.getPlate(), p.getCountry(), p.getPermitType(), p.getSiteId(), p.getZoneId(), place,
+                p.getSpotId(), spotLabel, p.getValidFrom(), p.getValidTo());
     }
 
     private static String addressOf(String address) {

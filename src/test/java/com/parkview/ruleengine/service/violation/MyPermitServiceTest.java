@@ -1,5 +1,6 @@
 package com.parkview.ruleengine.service.violation;
 
+import com.parkview.ruleengine.client.SpotDirectory;
 import com.parkview.ruleengine.domain.PlatePermit;
 import com.parkview.ruleengine.domain.value.ZoneInfo;
 import com.parkview.ruleengine.dto.response.MyPermitResponse;
@@ -13,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,7 +33,8 @@ class MyPermitServiceTest {
 
     private final PlatePermitRepository repository = mock(PlatePermitRepository.class);
     private final RuleCacheService places = mock(RuleCacheService.class);
-    private final MyPermitService service = new MyPermitService(repository, places, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final SpotDirectory spots = mock(SpotDirectory.class);
+    private final MyPermitService service = new MyPermitService(repository, places, spots, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static PlatePermit permit(String plate, String country, String type, String siteId, String zoneId, Instant from) {
         PlatePermit p = PlatePermit.grant(plate, country, type, siteId, zoneId, from, null, "operator");
@@ -68,5 +71,34 @@ class MyPermitServiceTest {
     void aMalformedKeyIsIgnored() {
         assertThat(service.of(Set.of("ABC123", ":X", "SE:"))).isEmpty();
         verify(repository, never()).currentOf(anyString(), anyString(), any());
+    }
+
+    @Test
+    void aPermitOfASpotSaysWhichSpotByItsNumber() {
+        UUID spot = UUID.randomUUID();
+        PlatePermit reserved = PlatePermit.grant("ABC123", "SE", "resident", "s1", "z1", spot, Instant.parse("2026-01-01T00:00:00Z"), null, "operator");
+        ReflectionTestUtils.setField(reserved, "id", UUID.randomUUID());
+        when(repository.currentOf("SE", "ABC123", NOW)).thenReturn(List.of(reserved));
+        when(places.zoneOf("z1")).thenReturn(new ZoneInfo("Storgatan 1", 0, "SE", ZoneId.of("Europe/Stockholm")));
+        when(spots.spotNumberOf(spot)).thenReturn(Optional.of("12"));
+
+        List<MyPermitResponse> mine = service.of(Set.of("SE:ABC123"));
+
+        assertThat(mine).hasSize(1);
+        assertThat(mine.get(0).spotId()).isEqualTo(spot);
+        assertThat(mine.get(0).spotLabel()).isEqualTo("12");
+        assertThat(mine.get(0).place()).isEqualTo("Storgatan 1");
+    }
+
+    @Test
+    void aPermitWithoutASpotHasNoSpotLabelAndAsksNoSpotDirectory() {
+        when(repository.currentOf("SE", "ABC123", NOW)).thenReturn(List.of(permit("ABC123", "SE", "resident", "s1", null, Instant.parse("2026-01-01T00:00:00Z"))));
+        when(places.siteOf("s1")).thenReturn(new ZoneInfo("Torget 3", 0, "SE", ZoneId.of("Europe/Stockholm")));
+
+        MyPermitResponse only = service.of(Set.of("SE:ABC123")).get(0);
+
+        assertThat(only.spotId()).isNull();
+        assertThat(only.spotLabel()).isNull();
+        verify(spots, never()).spotNumberOf(any());
     }
 }

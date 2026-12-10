@@ -336,7 +336,7 @@ class PermitControllerTest {
 
     @Test
     void aDriverSeesThePermitsOfTheirOwnPlatesOnly() throws Exception {
-        when(myPermitService.of(any())).thenReturn(List.of(new MyPermitResponse(UUID.randomUUID(), "ABC123", "SE", "resident", "s1", "z1", "Storgatan 1", T, null)));
+        when(myPermitService.of(any())).thenReturn(List.of(new MyPermitResponse(UUID.randomUUID(), "ABC123", "SE", "resident", "s1", "z1", "Storgatan 1", null, null, T, null)));
 
         mvc.perform(get("/api/v1/permits/mine").with(user("driver", List.of("ABC123", "NO:AB 12345"), List.of())))
                 .andExpect(status().isOk())
@@ -355,5 +355,24 @@ class PermitControllerTest {
         mvc.perform(get("/api/v1/permits/mine")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/permits/mine").with(user("operator", List.of(), List.of("z1")))).andExpect(status().isForbidden());
         verify(myPermitService, never()).of(any());
+    }
+
+    @Test
+    void aPermitForASpotIsGrantedWithItsSpotAndTheAnswerNamesIt() throws Exception {
+        UUID spot = UUID.randomUUID();
+        when(permitService.siteOf(any(CreatePermitRequest.class))).thenReturn("z1");
+        PlatePermit reserved = PlatePermit.grant("ABC123", "SE", "resident", "z1", "z1", spot, T, null, "user-1");
+        ReflectionTestUtils.setField(reserved, "id", UUID.randomUUID());
+        when(permitService.grant(any(CreatePermitRequest.class), anyString())).thenReturn(reserved);
+
+        mvc.perform(post("/api/v1/permits").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"plate\":\"abc 123\",\"permitType\":\"resident\",\"spotId\":\"" + spot + "\"}")
+                        .with(user("operator", List.of(), List.of("z1"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.spotId").value(spot.toString()));
+
+        org.mockito.ArgumentCaptor<CreatePermitRequest> sent = org.mockito.ArgumentCaptor.forClass(CreatePermitRequest.class);
+        verify(permitService).grant(sent.capture(), anyString());
+        org.assertj.core.api.Assertions.assertThat(sent.getValue().spotId()).isEqualTo(spot);
     }
 }

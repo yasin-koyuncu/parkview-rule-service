@@ -1,8 +1,10 @@
 package com.parkview.ruleengine.service.violation;
 
 import com.parkview.platform.domain.Place;
+import com.parkview.ruleengine.client.SpotDirectory;
 import com.parkview.ruleengine.client.ZoneDirectory;
 import com.parkview.ruleengine.domain.PlatePermit;
+import com.parkview.ruleengine.domain.value.SpotRef;
 import com.parkview.ruleengine.dto.request.CreatePermitRequest;
 import com.parkview.ruleengine.repository.PlatePermitRepository;
 import com.parkview.platform.web.BusinessRuleException;
@@ -22,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -32,11 +35,12 @@ class PermitServiceTest {
 
     private final PlatePermitRepository repository = mock(PlatePermitRepository.class);
     private final ZoneDirectory zones = mock(ZoneDirectory.class);
+    private final SpotDirectory spots = mock(SpotDirectory.class);
     private PermitService service;
 
     @BeforeEach
     void setUp() {
-        service = new PermitService(repository, zones, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new PermitService(repository, zones, spots, Clock.fixed(NOW, ZoneOffset.UTC));
         org.mockito.Mockito.when(zones.siteOf(org.mockito.ArgumentMatchers.anyString()))
                 .thenAnswer(inv -> java.util.Optional.of(inv.getArgument(0)));
         when(repository.save(any(PlatePermit.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -111,8 +115,8 @@ class PermitServiceTest {
 
     @Test
     void holdsAllDelegatesToTheRepositoryWithLowerCaseDistinctTypes() {
-        when(repository.countHeldTypes("SE", "ABC123", Set.of("resident", "loading"), "zone-1", "zone-1", NOW)).thenReturn(2L);
-        when(repository.countHeldTypes("SE", "ABC123", Set.of("resident", "loading"), "zone-2", "zone-2", NOW)).thenReturn(1L);
+        when(repository.countHeldTypes("SE", "ABC123", Set.of("resident", "loading"), "zone-1", "zone-1", PlatePermitRepository.NO_SPOT, NOW)).thenReturn(2L);
+        when(repository.countHeldTypes("SE", "ABC123", Set.of("resident", "loading"), "zone-2", "zone-2", PlatePermitRepository.NO_SPOT, NOW)).thenReturn(1L);
 
         assertThat(service.holdsAll("SE", "ABC123", Place.of("zone-1", "zone-1"), List.of("Resident", "LOADING", "resident"), NOW)).isTrue();
         assertThat(service.holdsAll("SE", "ABC123", Place.of("zone-2", "zone-2"), List.of("Resident", "LOADING", "resident"), NOW)).isFalse();
@@ -120,9 +124,9 @@ class PermitServiceTest {
 
     @Test
     void holdsAllAsksForThePermitsOfThePlateOfThatCountryOnly() {
-        when(repository.countHeldTypes("SE", "ABC123", Set.of("resident"), "zone-1", "zone-1", NOW)).thenReturn(1L);
-        when(repository.countHeldTypes("NO", "ABC123", Set.of("resident"), "zone-1", "zone-1", NOW)).thenReturn(0L);
-        when(repository.countHeldTypesAtSite("NO", "ABC123", Set.of("resident"), "site-1", NOW)).thenReturn(1L);
+        when(repository.countHeldTypes("SE", "ABC123", Set.of("resident"), "zone-1", "zone-1", PlatePermitRepository.NO_SPOT, NOW)).thenReturn(1L);
+        when(repository.countHeldTypes("NO", "ABC123", Set.of("resident"), "zone-1", "zone-1", PlatePermitRepository.NO_SPOT, NOW)).thenReturn(0L);
+        when(repository.countHeldTypesAtSite("NO", "ABC123", Set.of("resident"), "site-1", PlatePermitRepository.NO_SPOT, NOW)).thenReturn(1L);
 
         Place zone = Place.of("zone-1", "zone-1");
         assertThat(service.holdsAll("SE", "ABC123", zone, List.of("resident"), NOW)).isTrue();
@@ -171,5 +175,62 @@ class PermitServiceTest {
     void holdsAllOfNothingIsTrueWithoutAQuery() {
         assertThat(service.holdsAll("SE", "ABC123", Place.of("zone-1", "zone-1"), List.of(), NOW)).isTrue();
         verifyNoInteractions(repository);
+    }
+
+    // ---- reserved parking: a permit tied to one spot ----------------------------------------------------
+
+    private static final UUID SPOT = UUID.fromString("00000000-0000-0000-0000-0000000000a1");
+
+    @Test
+    void aPermitForASpotTakesTheSiteAndTheZoneOfTheSpot() {
+        when(spots.spotOf(SPOT)).thenReturn(Optional.of(new SpotRef("site-1", "zone-1", "12")));
+
+        PlatePermit permit = service.grant(new CreatePermitRequest("ABC123", "resident", null, null, null, null, null, SPOT), "user-1");
+
+        assertThat(permit.getSpotId()).isEqualTo(SPOT);
+        assertThat(permit.getSiteId()).isEqualTo("site-1");
+        assertThat(permit.getZoneId()).isEqualTo("zone-1");
+        assertThat(service.siteOf(new CreatePermitRequest("ABC123", "resident", null, null, null, null, null, SPOT))).isEqualTo("site-1");
+    }
+
+    @Test
+    void aSpotOutsideTheZonesHasASiteAndNoZone() {
+        when(spots.spotOf(SPOT)).thenReturn(Optional.of(new SpotRef("site-1", null, "7")));
+
+        PlatePermit permit = service.grant(new CreatePermitRequest("ABC123", "resident", null, null, null, "site-1", null, SPOT), "user-1");
+
+        assertThat(permit.getSiteId()).isEqualTo("site-1");
+        assertThat(permit.getZoneId()).isNull();
+        assertThat(permit.isGlobal()).isFalse();
+    }
+
+    @Test
+    void aSiteOrZoneThatIsNotTheSpotsIsRefused() {
+        when(spots.spotOf(SPOT)).thenReturn(Optional.of(new SpotRef("site-1", "zone-1", "12")));
+
+        assertThatThrownBy(() -> service.grant(new CreatePermitRequest("ABC123", "resident", null, null, null, "site-2", null, SPOT), "u"))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("spot is not in");
+        assertThatThrownBy(() -> service.grant(new CreatePermitRequest("ABC123", "resident", "zone-2", null, null, null, null, SPOT), "u"))
+                .isInstanceOf(BusinessRuleException.class);
+        verify(repository, never()).save(any(PlatePermit.class));
+    }
+
+    @Test
+    void anUnknownSpotIsNotFound() {
+        when(spots.spotOf(SPOT)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.siteOf(new CreatePermitRequest("ABC123", "resident", null, null, null, null, null, SPOT)))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void holdsAllAsksWithTheSpotAndWithNoSpotWhenItIsNotKnown() {
+        when(repository.countHeldTypes("SE", "ABC123", Set.of("resident"), "zone-1", "zone-1", SPOT, NOW)).thenReturn(1L);
+        when(repository.countHeldTypes("SE", "ABC123", Set.of("resident"), "zone-1", "zone-1", PlatePermitRepository.NO_SPOT, NOW)).thenReturn(0L);
+        Place zone = Place.of("zone-1", "zone-1");
+
+        assertThat(service.holdsAll("SE", "ABC123", zone, SPOT, List.of("resident"), NOW)).isTrue();
+        // a parking status is per session, not per spot: a permit tied to a spot does not count there
+        assertThat(service.holdsAll("SE", "ABC123", zone, List.of("resident"), NOW)).isFalse();
     }
 }
