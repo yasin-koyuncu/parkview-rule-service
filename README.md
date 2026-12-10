@@ -23,7 +23,7 @@ Part of the Park & View platform (engineering contract: `parkview-e2e/docs/platf
 ## Architecture position
 
 ```
-ingestion --vehicle.detected--> [ rule-service ] --violation.created / violation.resolved / fine.issued / fine.paid / fine.voided / fine.disputed / fine.dispute.decided--> notification, event-streaming
+ingestion --vehicle.detected--> [ rule-service ] --violation.created / violation.grace.ending / violation.resolved / fine.issued / fine.paid / fine.voided / fine.disputed / fine.dispute.decided--> notification, event-streaming
 payment-service --payment.completed.fine--> [ rule-service ]
 session-service --session.ended--> [ rule-service ]
 parking-mapping-service --map.updated--> [ rule-service ]
@@ -75,6 +75,9 @@ Jobs (safe on several instances):
   candidate before then (the sweep query takes only `fining_retry_at is null or fining_retry_at <= now`, oldest grace first): such
   violations cannot starve the others, and the error is logged once per delay. A full batch is followed by the next one in the same
   run as long as the batch fined or deferred something.
+* grace reminder sweep (`grace-reminder-sweep-ms`, `GraceReminderJob`, ADR 0026 D9): for an open violation whose grace ends within `grace-reminder-minutes` (default 2, `0` = off) and whose
+  car was confirmed within the fine freshness window, publishes one `violation.grace.ending`. The violation is claimed with a guarded update (`reminded_at is null`) in the transaction that
+  writes the event to the outbox, so it goes out once however many instances run and after a restart; a fined, resolved or already overdue violation is never reminded. The fine sweep does not wait for it.
 * stale sweep (`stale-sweep-ms`): resolves violations not re-confirmed for `stale-minutes` as `LEFT`.
   Set `stale-minutes` well above the interval at which ingestion re-publishes a persisting violation.
 * `session.ended` (session-service): the open, not yet fined violations of that plate in that zone are resolved as `LEFT`
@@ -433,6 +436,7 @@ as `PUBLIC` for this path and `POST` only, and `PublicFineService` checks the pl
 | consumed | `parkview.session` / `session.ended` | `plate, country?, zoneId, siteId?, endedAt, occurredAt` (read; the other fields of session-service are ignored) |
 | consumed | `parkview.mapping` / `map.updated` | `zoneId` (read; `versionNumber, spotCount, changeReason, timestamp(ms)` are ignored). Also published after zone-rule changes: harmless, the zone's spots are reloaded once |
 | published | `parkview.violation` / `violation.created` | `violationId, plate, country, zoneId, zoneAddress?, siteId?, siteAddress?, cameraId?, userId?, spotId, spotNumber?, violationType, graceMinutes, timestamp(ms), sessionId?` |
+| published | `parkview.violation` / `violation.grace.ending` | `violationId, plate, country, zoneId?, zoneAddress?, siteId, siteAddress?, userId?, spotId, violationType, graceEndsAt(ms), minutesLeft, timestamp(ms), sessionId?` (once per violation, shortly before the grace ends) |
 | published | `parkview.violation` / `violation.resolved` | `violationId, plate, country, zoneId, siteId?, reason (CORRECTED\|LEFT\|MANUAL), occurredAt` |
 | published | `parkview.violation` / `fine.issued` | `fineId, violationId, plate, country, userId?, zoneId, zoneAddress?, siteId, siteAddress?, amount, currency, timestamp(ms), violationType, sessionId?` |
 | published | `parkview.violation` / `fine.paid` | `fineId, plate, country, zoneId, siteId, amount, currency, method (online\|cash\|transfer\|other), occurredAt` |
@@ -474,7 +478,7 @@ and when the system upholds it because the fine was paid). None carries free tex
 
 **Transport (ADR 0021 of parkview-e2e).** The relay of `parkview-outbox` publishes every row to Kafka: the topic is the `topic` column (`parkview.violation`), the key is the aggregate id, the headers are `event-type` (the `event_type` column), `message-id` (the row id), `x-source` and `x-request-id`. `SPRING_KAFKA_BOOTSTRAP_SERVERS` must be set.
 
-Every event this service publishes (`violation.created`, `violation.resolved`, `fine.issued`, `fine.paid`, `fine.voided`, `fine.disputed`, `fine.dispute.decided`) is a row in `outbox_events`, written by
+Every event this service publishes (`violation.created`, `violation.grace.ending`, `violation.resolved`, `fine.issued`, `fine.paid`, `fine.voided`, `fine.disputed`, `fine.dispute.decided`) is a row in `outbox_events`, written by
 `OutboxService` of `parkview-outbox` in the same transaction as the state change (it refuses to run without one: a rollback leaves no event, a commit never loses one). The table, its columns and the relay are the same in every
 service that publishes events (platform standards, "Transactional outbox"); the table lives in this service's schema, so no other relay sees it. `OutboxRelay` (scheduled every `relay-interval`) claims due rows with `FOR UPDATE SKIP LOCKED`, sends them
 to Kafka with `acks=all` (idempotent producer) and marks them published after the acknowledgement; consumers get a JSON record, the row id as the `message-id` header (idempotency key), the header `event-type`, `x-source`
@@ -648,6 +652,7 @@ Business settings, Spring property `parkview.rule-engine.*` (set with `SPRING_AP
 | `fine-amounts.<CURRENCY>.<violation-type>` (`no-parking`, `overstay`, `wrong-permit`, `boundary-exceeded`, `wrong-vehicle-type`) | SEK: `900` / `450` / `700` / `900` / `700`, no other currency | fine amounts per ISO 4217 currency. A fine takes the currency of its site (`mapping.v_sites.currency`). A currency listed here replaces the amounts of that currency as a whole; SEK keeps the defaults unless listed. A fine for a currency or a type without an amount is **not issued** (see Operations). An entry that is no ISO 4217 code or no positive amount stops the start |
 | `expire-sweep-ms` / `expire-batch-size` | `60000` / `20` | fine sweep delay and batch size |
 | `stale-minutes` / `stale-sweep-ms` | `15` / `60000` | re-confirmation window (resolve as `LEFT`) and sweep delay |
+| `grace-reminder-minutes` / `grace-reminder-sweep-ms` | `2` / `15000` | how long before the end of a grace period the reminder event goes out (`0` = off) and the sweep delay |
 | `fining-retry-delay` (`FINING_RETRY_DELAY`) | `PT15M` | how long the fine sweep leaves a violation alone after its fine could not be issued (site without valid currency, no fine amount); a positive duration (`PT15M` or `15m`), otherwise the start fails. The violation is fined at its next retry once the configuration is fixed |
 | `fine-freshness-seconds` | `120` | a violation is fined only if a detection confirmed it within this time when the fine sweep claims it (the vehicle must demonstrably still be there) |
 | `observation-max-age-seconds` | `600` | an observation older than this (event time) is dropped |
