@@ -35,6 +35,10 @@ public class ZoneView {
     @Column(name = "allows_parking")
     private boolean allowsParking;
 
+    /** Price per started hour of the zone, null means free ({@code v_zones.price_per_hour}). */
+    @Column(name = "price_per_hour")
+    private Integer pricePerHour;
+
     @Column(name = "max_minutes")
     private Integer maxMinutes;
 

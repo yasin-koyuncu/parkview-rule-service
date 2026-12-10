@@ -218,6 +218,25 @@ A car gets `max_minutes = 30` (rule 10 decides that category; rule 20's 240 is i
 (rule 20 is the first to define it); the truck rule does not apply to a car. A truck additionally gets `no_parking`.
 A `max_minutes` of zero or less does not count as a limit.
 
+### Parking status and country rules (ADR 0026)
+
+`GET /api/v1/parking-status/plate/{plate}?country=` tells the driver app what applies to a running parking now, so the client shows it and never works out
+rules. `ParkingStatusEvaluator` (package `engine`) uses the same `RuleResolver` as the violation engine, for the place of the session (its site, narrowed to its zone; the spot is not known).
+
+* **Mode**, first match: `PROHIBITED` (a rule forbids parking or the place does not allow it), then a demanded permit (`PERMIT_OK` when the plate holds it, else `PERMIT_MISSING`;
+  asked once per permit type), then the tariff of the place: `FREE` (no price, or zero), `FREE_TIMED` (free with a limit), `PAID`. The limit is the deciding rule's `max_minutes`, else the zone's or site's.
+* **`nextChange`**: the first moment in the next seven days at which mode or limit differs, found by evaluating the rules at every start and end of a rule window and at every midnight.
+* **Open violation**: `ParkingStatusService` adds the open violation of the parking (one linked to the session, else one at its place without a session) as `violation` and `graceEndsAt`
+  (`grace_until`); `NO_PARKING` makes the mode `PROHIBITED`, `WRONG_PERMIT` `PERMIT_MISSING`. That is how a rule of a spot reaches the status.
+* **Price** is `v_zones.price_per_hour` for a session in a zone, `v_sites.price_per_hour` otherwise; the amount of a charge is still session-service's.
+* **Country modules** (package `country`): `CountryRules` answers what is one country's law or custom, chosen on `zones.country` / `sites.country` through `CountryRulesRegistry`. Today `dayTypeOf`:
+  `SwedishRules` (`SE`) makes a Sunday and a public holiday `HOLIDAY` and the day before them `DAY_BEFORE_HOLIDAY` (the T6 time signs); `GenericRules` serves every other country. If the same
+  thing exists in other countries it belongs to the engine, not to a module. A new country is a new `CountryRules` bean.
+  `CountryRules.mayFineAgain` is where a country adds to `refine-block-hours`: `SwedishRules` allows a new fine for the same reason and place only on a later calendar day (in the
+  place's time zone) and not once five exist in the last five days (lag 1976:206 and lag 1984:318, 5 §); the six hours are the engine's block. See ADR 0026 D10.
+
+Not built (ADR 0026 D8, D9): a price per rule, the day before a holiday as a rule weekday, a reminder before the grace ends.
+
 ### Fail open: when nothing is judged
 
 Whatever cannot be judged is **not** a violation (a debug log says why):
@@ -263,6 +282,7 @@ and do not imply reading, so a token that holds only the write permission is ref
 | `GET /api/v1/violations/site/{siteId}` | `violation:read` + site in the scope (admin: any) | active violations of the site, in its zones and outside them, newest first |
 | `GET /api/v1/violations/zone/{zoneId}` | `violation:read` + site of the zone is one of the operator's sites (admin: any zone) | active (not resolved, not fined) violations, newest first |
 | `GET /api/v1/violations/plate/{plate}?country=` | driver (own plate), or `violation:read` | all violations of the plate (of its `country`, default `SE`), newest first; an operator sees only those in their `zones`, an administrator all; `imagePath` only with `violation:read` |
+| `GET /api/v1/parking-status/plate/{plate}?country=` | driver (own plate), or `violation:read` (an operator sees the parkings at their sites) | what applies to each running parking of the plate now and when that changes: `mode`, `dayType`, `pricePerHour`, `maxMinutes`, `limitAt`, `permitType`, `ruleLabel`, `violation`, `graceEndsAt`, `nextChange` (ADR 0026, see "Parking status") |
 | `PATCH /api/v1/violations/{id}/resolve` | `violation:resolve` + zone of the violation (admin: any zone) | 204; 404 unknown; 409 when already fined; publishes `violation.resolved` (`MANUAL`) |
 | `POST /api/v1/permits` | `permit:manage` + zone (global permit: admin) | 201 + `Location`; a permit without `zoneId` is valid everywhere and needs an admin; the body takes an optional `country` (default `SE`) and the plate must fit the format of that country |
 | `GET /api/v1/permits?plate=&country=&zoneId=` | `permit:read` | operators see their zones and global permits; with `plate` the `country` defaults to `SE`, without `plate` no `country` means every country |
@@ -559,12 +579,12 @@ the mapped ones. Liquibase never creates or alters these views and this service 
 
 | View | Owner | Columns used | Read model class |
 |---|---|---|---|
-| `mapping.v_zones` | parking-mapping-service | `id`, `site_id`, `address`, `allows_parking`, `max_minutes`, `country`, `timezone` (null: `0` / `SE` / `Europe/Stockholm`) | `ZoneView` |
+| `mapping.v_zones` | parking-mapping-service | `id`, `site_id`, `address`, `price_per_hour` (null or zero: free; read for the parking status), `allows_parking`, `max_minutes`, `country`, `timezone` (null: `0` / `SE` / `Europe/Stockholm`) | `ZoneView` |
 | `mapping.v_sites` | parking-mapping-service | `id`, `address`, `country`, `currency` (the currency of the fines issued at the site), `timezone`, `price_per_hour`, `max_minutes`, `allows_parking` | `SiteView` |
 | `mapping.v_zone_rules` | parking-mapping-service | `id`, `site_id`, `zone_id` (null = site rule), `label`, `priority`, `enabled`, `vehicle_types` (`text[]`), `permit_required`, `weekdays` (`int[]`), `start_time`, `end_time` (`time`, read as text and parsed), `applies_holidays`, `max_minutes`, `no_parking` | `ZoneRuleView` |
 | `mapping.v_parking_spots` | parking-mapping-service | `id`, `site_id`, `zone_id`, `spot_number`, `type`, `shape` (only `polygon` is read for legacy spots), `permit_type`, `coordinates` (jsonb, null for a spot that only has a geo polygon: skipped), `boundary_grace_min`, `permit_grace_min`, `max_minutes` | `ParkingSpotView` |
 | `mapping.v_parking_spots` (camera views) | parking-mapping-service | `id`, `view_id` (uuid, null = legacy spot), `image_polygon` (jsonb, polygon in the view's corrected image) | `SpotPlacementView` |
-| `sessions.v_sessions` | session-service | `id`, `plate`, `site_id`, `zone_id`, `started_at`, `ended_at`, `voided_at`, `country` (the last column; a voided session is not active, so it never causes an `OVERSTAY`; a session matches the plate of its country only) | `SessionView` |
+| `sessions.v_sessions` | session-service | `id`, `plate`, `site_id`, `zone_id`, `started_at`, `ended_at`, `voided_at`, `country` (the last column; the parking status lists every active session of a plate; a voided session is not active, so it never causes an `OVERSTAY`; a session matches the plate of its country only) | `SessionView` |
 | `identity.v_user_plates` | authentication-service | `id`, `user_id`, `plate`, `country` (the last column, ADR 0025 D9) | `PlateOwnerView` |
 | `identity.v_user_sites` | authentication-service | `user_id`, `site_id` | `UserSiteView` |
 | `identity.v_user_permissions` | authentication-service | `user_id`, `permission` | `UserPermissionView` (`ReadModelPermissionDirectory`, only with `parkview.permissions.source=directory`, ADR 0022 D3; cache `parkview.permissions.cache-ttl` 30 s) |

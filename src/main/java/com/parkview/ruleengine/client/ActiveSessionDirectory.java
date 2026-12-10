@@ -3,6 +3,7 @@ package com.parkview.ruleengine.client;
 import com.parkview.platform.domain.Place;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,4 +19,11 @@ public interface ActiveSessionDirectory {
 
     /** Id of that same active session (the one a new violation is linked to); empty when there is none. */
     Optional<UUID> idOfActiveSession(String country, String normalizedPlate, Place place);
+
+    /** A running parking: who started it where and when. */
+    record ActiveSession(UUID id, String siteId, String zoneId, Instant startedAt) {
+    }
+
+    /** Every active (not ended, not voided) session of the plate with its country, in any site, most recently started first. */
+    List<ActiveSession> activeSessionsOf(String country, String normalizedPlate);
 }

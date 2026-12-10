@@ -3,6 +3,7 @@ package com.parkview.ruleengine.readmodel;
 import org.springframework.data.repository.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,4 +26,7 @@ public interface SessionViewRepository extends Repository<SessionView, UUID> {
     /** Same, anywhere at the site (a spot without a zone). */
     Optional<SessionView> findFirstByCountryAndPlateAndSiteIdAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc(String country, String plate,
                                                                                                                   String siteId);
+
+    /** Every session of the plate that has neither ended nor been voided, most recently started first. */
+    List<SessionView> findByCountryAndPlateAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc(String country, String plate);
 }
