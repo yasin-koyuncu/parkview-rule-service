@@ -6,6 +6,7 @@ import com.parkview.ruleengine.domain.Violation;
 import com.parkview.ruleengine.domain.type.ViolationType;
 import com.parkview.ruleengine.client.ZoneDirectory;
 import com.parkview.platform.security.servlet.InternalApiKeyFilter;
+import com.parkview.ruleengine.service.fine.FineAddress;
 import com.parkview.ruleengine.service.fine.FineQueryService;
 import com.parkview.platform.web.ResourceNotFoundException;
 import org.junit.jupiter.api.Test;
@@ -50,6 +51,9 @@ class InternalFineControllerTest {
     @MockitoBean
     FineQueryService fineService;
 
+    @MockitoBean
+    FineAddress fineAddress;
+
     private Fine fine() {
         Instant t = Instant.parse("2026-10-09T10:00:00Z");
         Violation v = Violation.open(UUID.randomUUID(), "z1", "z1", "ABC123", null, ViolationType.WRONG_PERMIT, t, t);
@@ -62,6 +66,7 @@ class InternalFineControllerTest {
     void returnsTheFineForTheInternalKey() throws Exception {
         Fine fine = fine();
         when(fineService.get(fine.getId())).thenReturn(fine);
+        when(fineAddress.of(fine)).thenReturn("Storgatan 1");
 
         mvc.perform(get("/internal/v1/fines/{id}", fine.getId()).header(InternalApiKeyFilter.HEADER, INTERNAL_KEY))
                 .andExpect(status().isOk())
@@ -78,7 +83,9 @@ class InternalFineControllerTest {
                 .andExpect(jsonPath("$.voided").value(false))
                 .andExpect(jsonPath("$.disputed").value(false))
                 .andExpect(jsonPath("$.country").value("SE"))
-                .andExpect(jsonPath("$.length()").value(11));
+                .andExpect(jsonPath("$.issuedAt").exists())
+                .andExpect(jsonPath("$.address").value("Storgatan 1"))
+                .andExpect(jsonPath("$.length()").value(13));
     }
 
     @Test

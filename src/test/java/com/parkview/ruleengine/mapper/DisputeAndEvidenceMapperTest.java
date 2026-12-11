@@ -64,14 +64,17 @@ class DisputeAndEvidenceMapperTest {
 
     @Test
     void theInternalResponseSaysWhetherTheFineIsUnderDispute() {
-        InternalFineResponse open = FineMapper.toInternalResponse(fine, true);
-        InternalFineResponse none = FineMapper.toInternalResponse(fine, false);
+        InternalFineResponse open = FineMapper.toInternalResponse(fine, true, "Storgatan 1");
+        InternalFineResponse none = FineMapper.toInternalResponse(fine, false, null);
 
         assertThat(open.disputed()).isTrue();
         assertThat(none.disputed()).isFalse();
         assertThat(open.amount()).isEqualByComparingTo("700");
         assertThat(open.currency()).isEqualTo("SEK");
         assertThat(open.voided()).isFalse();
+        assertThat(open.issuedAt()).isEqualTo(fine.getIssuedAt());
+        assertThat(open.address()).isEqualTo("Storgatan 1");
+        assertThat(none.address()).isNull();
     }
 
     // ---- disputes ----

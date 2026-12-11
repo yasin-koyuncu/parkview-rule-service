@@ -2,6 +2,8 @@ package com.parkview.ruleengine.controller.internal;
 
 import com.parkview.ruleengine.dto.response.InternalFineResponse;
 import com.parkview.ruleengine.mapper.FineMapper;
+import com.parkview.ruleengine.domain.Fine;
+import com.parkview.ruleengine.service.fine.FineAddress;
 import com.parkview.ruleengine.service.fine.FineQueryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -22,6 +24,7 @@ import java.util.UUID;
 public class InternalFineController {
 
     private final FineQueryService fines;
+    private final FineAddress addresses;
 
     @GetMapping("/{id}")
     @Operation(summary = "Fine details for payment-service",
@@ -31,6 +34,7 @@ public class InternalFineController {
     @ApiResponse(responseCode = "401", description = "Missing or wrong internal API key")
     @ApiResponse(responseCode = "404", description = "Unknown fine")
     public InternalFineResponse get(@PathVariable UUID id) {
-        return FineMapper.toInternalResponse(fines.get(id), fines.isDisputed(id));
+        Fine fine = fines.get(id);
+        return FineMapper.toInternalResponse(fine, fines.isDisputed(id), addresses.of(fine));
     }
 }
