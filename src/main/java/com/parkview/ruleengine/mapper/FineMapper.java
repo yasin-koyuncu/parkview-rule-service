@@ -13,9 +13,10 @@ public final class FineMapper {
     }
 
     /** @param disputed whether a dispute is open: payment-service must not start a payment for the fine */
-    public static InternalFineResponse toInternalResponse(Fine f, boolean disputed) {
+    /** @param address the address of the zone, else of the site, null when unknown (see {@code FineAddress}) */
+    public static InternalFineResponse toInternalResponse(Fine f, boolean disputed, String address) {
         return new InternalFineResponse(f.getId(), f.getPlate(), f.getCountry(), f.getUserId(), f.getZoneId(), f.getSiteId(),
-                f.getAmount(), f.getCurrency(), f.isPaid(), f.isVoided(), disputed);
+                f.getAmount(), f.getCurrency(), f.isPaid(), f.isVoided(), disputed, f.getIssuedAt(), address);
     }
 
     /**
