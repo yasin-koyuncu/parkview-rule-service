@@ -105,7 +105,11 @@ and disputes belong to a site (`site_id`) and only optionally to a zone (`zone_i
 * Spots are read and cached per site (and view); `map.updated` evicts the spots and rules of its `siteId` (an event with only a
   `zoneId` evicts the zone's site). Sessions match on plate + site (+ zone when the spot has one); evidence is read per site.
 * Permits: `site_id` null = every site, `zone_id` null = the whole site. A permit for a zone also stores the zone's site
-  (`zone.otherSite`, 422, when `siteId` names another site).
+  (`zone.otherSite`, 422, when `siteId` names another site). **Reserved parking**: an optional `spot_id` (request field `spotId`) ties a permit to one
+  spot; it then covers that spot and no other, and `site_id` / `zone_id` are taken from the spot (`spot.otherPlace`, 422, when the request names a
+  site or zone the spot is not in; 404 for an unknown spot). Several permits (plates) may name the same spot. The violation engine asks about the spot a
+  car stands in; a parking status is per session and does not know the spot, so a permit tied to a spot does not count there.
+  `GET /api/v1/permits/mine` (drivers) lists the permits of the caller's own plates with `place` (address) and, for a spot, `spotId` and `spotLabel` (the spot number).
 * Scope: the operator's current sites, looked up through `OperatorSites` (`identity.v_user_sites`, not in the token, see "Plates of a driver"
   and ADR 0011). A record is reachable when its `site_id` is in the
   scope; a zone-keyed endpoint resolves the zone's site through `mapping.v_zones` and checks it (an unknown zone is reachable by

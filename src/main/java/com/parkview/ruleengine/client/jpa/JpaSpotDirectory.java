@@ -4,6 +4,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import com.parkview.ruleengine.client.SpotDirectory;
 import com.parkview.ruleengine.domain.value.ParkingSpot;
+import com.parkview.ruleengine.domain.value.SpotRef;
 import com.parkview.ruleengine.geometry.Polygon;
 import com.parkview.ruleengine.readmodel.ParkingSpotView;
 import com.parkview.ruleengine.readmodel.ParkingSpotViewRepository;
@@ -51,6 +52,11 @@ class JpaSpotDirectory implements SpotDirectory {
     @Override
     public Optional<String> spotNumberOf(UUID spotId) {
         return spots.findById(spotId).map(ParkingSpotView::getSpotNumber);
+    }
+
+    @Override
+    public Optional<SpotRef> spotOf(UUID spotId) {
+        return spots.findById(spotId).map(view -> new SpotRef(view.getSiteId(), view.getZoneId(), view.getSpotNumber()));
     }
 
     /**

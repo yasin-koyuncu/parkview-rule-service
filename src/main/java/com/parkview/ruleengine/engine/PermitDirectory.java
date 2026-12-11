@@ -4,6 +4,7 @@ import com.parkview.platform.domain.Place;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.UUID;
 
 /**
  * Port of the engine: the permits a plate holds. A plate is a country and a plate text (ADR 0025 D9): a permit of {@code SE} + {@code ABC123}
@@ -16,5 +17,14 @@ public interface PermitDirectory {
      * for every site, for the site, or (a place in a zone) for the zone. A place without a zone is covered by permits of its site
      * only (a permit for a zone does not cover it).
      */
-    boolean holdsAll(String country, String normalizedPlate, Place place, Collection<String> permitTypes, Instant at);
+    default boolean holdsAll(String country, String normalizedPlate, Place place, Collection<String> permitTypes, Instant at) {
+        return holdsAll(country, normalizedPlate, place, null, permitTypes, at);
+    }
+
+    /**
+     * Same for a spot. A permit tied to a spot (reserved parking) covers that spot and no other; a permit tied to no spot covers the spot
+     * as before. With {@code spotId == null} (the spot is not known, as for a parking status, which is per session and not per spot) only
+     * permits tied to no spot count.
+     */
+    boolean holdsAll(String country, String normalizedPlate, Place place, UUID spotId, Collection<String> permitTypes, Instant at);
 }

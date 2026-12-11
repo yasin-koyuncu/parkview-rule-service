@@ -101,7 +101,7 @@ public class ViolationEvaluator {
             log.debug("Spot {} requires permit {} but the plate is unknown: cannot decide", observation.spot().id(), required);
             return false;
         }
-        return !permits.holdsAll(observation.plateCountry(), observation.plate(), observation.spot().place(), required, observation.at());
+        return !permits.holdsAll(observation.plateCountry(), observation.plate(), observation.spot().place(), observation.spot().id(), required, observation.at());
     }
 
     private static void addRequired(Set<String> required, String permitType) {
