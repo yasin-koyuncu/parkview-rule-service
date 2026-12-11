@@ -86,6 +86,9 @@ parkview:
     stale-minutes: 15
     fine-freshness-seconds: 120
     stale-sweep-ms: 60000
+    # reminder "N minutes left" before a grace period ends (ADR 0026 D9): minutes before the end, 0 = off; delay between sweeps
+    grace-reminder-minutes: 2
+    grace-reminder-sweep-ms: 15000
     touch-interval-seconds: 10
     spot-cache-ttl-minutes: 5
     spot-cache-negative-ttl-seconds: 15

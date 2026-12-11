@@ -100,6 +100,29 @@ public interface ViolationRepository extends JpaRepository<Violation, UUID> {
             """)
     List<UUID> findDueForFine(Instant now, Instant seenSince, Pageable limit);
 
+    /**
+     * Active violations whose grace ends within the reminder window ({@code now < graceUntil <= until}), that no reminder went out for and that a
+     * detection confirmed since {@code seenSince} (the car is demonstrably still there: no reminder to a driver who has left). Soonest first.
+     */
+    @Query("""
+            select v.id from Violation v
+            where v.resolvedAt is null and v.fineIssuedAt is null and v.remindedAt is null
+              and v.graceUntil > :now and v.graceUntil <= :until and v.lastSeenAt >= :seenSince
+            order by v.graceUntil
+            """)
+    List<UUID> findDueForReminder(Instant now, Instant until, Instant seenSince, Pageable limit);
+
+    /**
+     * Claims the reminder of one violation: the state is in the {@code where} clause, so of several instances (or of a retry after a crash) exactly
+     * one gets 1 and publishes; the others get 0. Runs in the transaction that writes the event.
+     */
+    @Modifying
+    @Query("""
+            update Violation v set v.remindedAt = :at
+            where v.id = :id and v.remindedAt is null and v.resolvedAt is null and v.fineIssuedAt is null and v.graceUntil > :at
+            """)
+    int markReminded(UUID id, Instant at);
+
     /** The active violations of the site whose spot is no longer in the published spots of parking-mapping-service. */
     @Query("""
             select v from Violation v

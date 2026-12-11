@@ -216,6 +216,8 @@ create table spot_violations (
   rule_summary      text,
   -- set by the fine sweep when the fine cannot be issued (no site currency, no amount): not tried again before this time
   fining_retry_at   timestamptz,
+  -- set once, when the reminder "the grace period is about to end" was published (ADR 0026 D9): never a second reminder for one violation
+  reminded_at       timestamptz,
   created_at        timestamptz not null default now(),
   constraint spot_violations_country_check
     check (country ~ '^[A-Z]{2}$'),
