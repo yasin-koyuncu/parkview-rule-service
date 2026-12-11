@@ -20,7 +20,8 @@ import java.util.UUID;
  * Grants a plate the right to park in spots that require a given permit type (ADR 0009): in one zone, in the whole of a site
  * (zone id null), or at every site (site id and zone id null). A permit for a zone also names the zone's site. The plate is
  * stored in its normalised form together with the country that registered it (ADR 0025 D9): a permit for {@code ABC123} in
- * Sweden does not cover {@code ABC123} in another country.
+ * Sweden does not cover {@code ABC123} in another country. A permit can be tied to one spot (reserved parking, {@code spotId}): it
+ * then covers that spot only.
  */
 @Entity
 @Table(name = "plate_permits")
@@ -50,6 +51,10 @@ public class PlatePermit {
     @Column(name = "zone_id")
     private String zoneId;
 
+    /** Null: not tied to a spot. Set: reserved parking, the permit covers this spot and no other (its site and zone are the spot's). */
+    @Column(name = "spot_id")
+    private UUID spotId;
+
     @Column(name = "valid_from", nullable = false)
     private Instant validFrom;
 
@@ -76,6 +81,14 @@ public class PlatePermit {
      */
     public static PlatePermit grant(String plate, String country, String permitType, String siteId, String zoneId,
                                     Instant validFrom, Instant validTo, String createdBy) {
+        return grant(plate, country, permitType, siteId, zoneId, null, validFrom, validTo, createdBy);
+    }
+
+    /**
+     * @param spotId reserved parking: the one spot the permit covers, or null; a spot permit names the site of the spot (and its zone, when it has one)
+     */
+    public static PlatePermit grant(String plate, String country, String permitType, String siteId, String zoneId, UUID spotId,
+                                    Instant validFrom, Instant validTo, String createdBy) {
         if (country == null || !country.matches("[A-Z]{2}")) {
             throw new IllegalArgumentException("The country of a plate is a two-letter upper-case code");
         }
@@ -85,12 +98,16 @@ public class PlatePermit {
         if (zoneId != null && siteId == null) {
             throw new IllegalArgumentException("A permit for a zone names the site of the zone");
         }
+        if (spotId != null && siteId == null) {
+            throw new IllegalArgumentException("A permit for a spot names the site of the spot");
+        }
         PlatePermit permit = new PlatePermit();
         permit.plate = plate;
         permit.country = country;
         permit.permitType = permitType.trim();
         permit.siteId = siteId;
         permit.zoneId = zoneId;
+        permit.spotId = spotId;
         permit.validFrom = validFrom;
         permit.validTo = validTo;
         permit.createdBy = createdBy;

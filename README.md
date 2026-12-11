@@ -23,7 +23,7 @@ Part of the Park & View platform (engineering contract: `parkview-e2e/docs/platf
 ## Architecture position
 
 ```
-ingestion --vehicle.detected--> [ rule-service ] --violation.created / violation.resolved / fine.issued / fine.paid / fine.voided / fine.disputed / fine.dispute.decided--> notification, event-streaming
+ingestion --vehicle.detected--> [ rule-service ] --violation.created / violation.grace.ending / violation.resolved / fine.issued / fine.paid / fine.voided / fine.disputed / fine.dispute.decided--> notification, event-streaming
 payment-service --payment.completed.fine--> [ rule-service ]
 session-service --session.ended--> [ rule-service ]
 parking-mapping-service --map.updated--> [ rule-service ]
@@ -75,6 +75,9 @@ Jobs (safe on several instances):
   candidate before then (the sweep query takes only `fining_retry_at is null or fining_retry_at <= now`, oldest grace first): such
   violations cannot starve the others, and the error is logged once per delay. A full batch is followed by the next one in the same
   run as long as the batch fined or deferred something.
+* grace reminder sweep (`grace-reminder-sweep-ms`, `GraceReminderJob`, ADR 0026 D9): for an open violation whose grace ends within `grace-reminder-minutes` (default 2, `0` = off) and whose
+  car was confirmed within the fine freshness window, publishes one `violation.grace.ending`. The violation is claimed with a guarded update (`reminded_at is null`) in the transaction that
+  writes the event to the outbox, so it goes out once however many instances run and after a restart; a fined, resolved or already overdue violation is never reminded. The fine sweep does not wait for it.
 * stale sweep (`stale-sweep-ms`): resolves violations not re-confirmed for `stale-minutes` as `LEFT`.
   Set `stale-minutes` well above the interval at which ingestion re-publishes a persisting violation.
 * `session.ended` (session-service): the open, not yet fined violations of that plate in that zone are resolved as `LEFT`
@@ -105,7 +108,11 @@ and disputes belong to a site (`site_id`) and only optionally to a zone (`zone_i
 * Spots are read and cached per site (and view); `map.updated` evicts the spots and rules of its `siteId` (an event with only a
   `zoneId` evicts the zone's site). Sessions match on plate + site (+ zone when the spot has one); evidence is read per site.
 * Permits: `site_id` null = every site, `zone_id` null = the whole site. A permit for a zone also stores the zone's site
-  (`zone.otherSite`, 422, when `siteId` names another site).
+  (`zone.otherSite`, 422, when `siteId` names another site). **Reserved parking**: an optional `spot_id` (request field `spotId`) ties a permit to one
+  spot; it then covers that spot and no other, and `site_id` / `zone_id` are taken from the spot (`spot.otherPlace`, 422, when the request names a
+  site or zone the spot is not in; 404 for an unknown spot). Several permits (plates) may name the same spot. The violation engine asks about the spot a
+  car stands in; a parking status is per session and does not know the spot, so a permit tied to a spot does not count there.
+  `GET /api/v1/permits/mine` (drivers) lists the permits of the caller's own plates with `place` (address) and, for a spot, `spotId` and `spotLabel` (the spot number).
 * Scope: the operator's current sites, looked up through `OperatorSites` (`identity.v_user_sites`, not in the token, see "Plates of a driver"
   and ADR 0011). A record is reachable when its `site_id` is in the
   scope; a zone-keyed endpoint resolves the zone's site through `mapping.v_zones` and checks it (an unknown zone is reachable by
@@ -218,6 +225,25 @@ A car gets `max_minutes = 30` (rule 10 decides that category; rule 20's 240 is i
 (rule 20 is the first to define it); the truck rule does not apply to a car. A truck additionally gets `no_parking`.
 A `max_minutes` of zero or less does not count as a limit.
 
+### Parking status and country rules (ADR 0026)
+
+`GET /api/v1/parking-status/plate/{plate}?country=` tells the driver app what applies to a running parking now, so the client shows it and never works out
+rules. `ParkingStatusEvaluator` (package `engine`) uses the same `RuleResolver` as the violation engine, for the place of the session (its site, narrowed to its zone; the spot is not known).
+
+* **Mode**, first match: `PROHIBITED` (a rule forbids parking or the place does not allow it), then a demanded permit (`PERMIT_OK` when the plate holds it, else `PERMIT_MISSING`;
+  asked once per permit type), then the tariff of the place: `FREE` (no price, or zero), `FREE_TIMED` (free with a limit), `PAID`. The limit is the deciding rule's `max_minutes`, else the zone's or site's.
+* **`nextChange`**: the first moment in the next seven days at which mode or limit differs, found by evaluating the rules at every start and end of a rule window and at every midnight.
+* **Open violation**: `ParkingStatusService` adds the open violation of the parking (one linked to the session, else one at its place without a session) as `violation` and `graceEndsAt`
+  (`grace_until`); `NO_PARKING` makes the mode `PROHIBITED`, `WRONG_PERMIT` `PERMIT_MISSING`. That is how a rule of a spot reaches the status.
+* **Price** is `v_zones.price_per_hour` for a session in a zone, `v_sites.price_per_hour` otherwise; the amount of a charge is still session-service's.
+* **Country modules** (package `country`): `CountryRules` answers what is one country's law or custom, chosen on `zones.country` / `sites.country` through `CountryRulesRegistry`. Today `dayTypeOf`:
+  `SwedishRules` (`SE`) makes a Sunday and a public holiday `HOLIDAY` and the day before them `DAY_BEFORE_HOLIDAY` (the T6 time signs); `GenericRules` serves every other country. If the same
+  thing exists in other countries it belongs to the engine, not to a module. A new country is a new `CountryRules` bean.
+  `CountryRules.mayFineAgain` is where a country adds to `refine-block-hours`: `SwedishRules` allows a new fine for the same reason and place only on a later calendar day (in the
+  place's time zone) and not once five exist in the last five days (lag 1976:206 and lag 1984:318, 5 §); the six hours are the engine's block. See ADR 0026 D10.
+
+Not built (ADR 0026 D8, D9): a price per rule, the day before a holiday as a rule weekday, a reminder before the grace ends.
+
 ### Fail open: when nothing is judged
 
 Whatever cannot be judged is **not** a violation (a debug log says why):
@@ -263,6 +289,7 @@ and do not imply reading, so a token that holds only the write permission is ref
 | `GET /api/v1/violations/site/{siteId}` | `violation:read` + site in the scope (admin: any) | active violations of the site, in its zones and outside them, newest first |
 | `GET /api/v1/violations/zone/{zoneId}` | `violation:read` + site of the zone is one of the operator's sites (admin: any zone) | active (not resolved, not fined) violations, newest first |
 | `GET /api/v1/violations/plate/{plate}?country=` | driver (own plate), or `violation:read` | all violations of the plate (of its `country`, default `SE`), newest first; an operator sees only those in their `zones`, an administrator all; `imagePath` only with `violation:read` |
+| `GET /api/v1/parking-status/plate/{plate}?country=` | driver (own plate), or `violation:read` (an operator sees the parkings at their sites) | what applies to each running parking of the plate now and when that changes: `mode`, `dayType`, `pricePerHour`, `maxMinutes`, `limitAt`, `permitType`, `ruleLabel`, `violation`, `graceEndsAt`, `nextChange` (ADR 0026, see "Parking status") |
 | `PATCH /api/v1/violations/{id}/resolve` | `violation:resolve` + zone of the violation (admin: any zone) | 204; 404 unknown; 409 when already fined; publishes `violation.resolved` (`MANUAL`) |
 | `POST /api/v1/permits` | `permit:manage` + zone (global permit: admin) | 201 + `Location`; a permit without `zoneId` is valid everywhere and needs an admin; the body takes an optional `country` (default `SE`) and the plate must fit the format of that country |
 | `GET /api/v1/permits?plate=&country=&zoneId=` | `permit:read` | operators see their zones and global permits; with `plate` the `country` defaults to `SE`, without `plate` no `country` means every country |
@@ -282,7 +309,7 @@ and do not imply reading, so a token that holds only the write permission is ref
 | `POST /api/v1/disputes/{id}/withdraw` | driver (own plate) | 200 + the dispute; 404 for someone else's; 409 when not open any more |
 | `GET /api/v1/disputes?status=open\|decided\|all&zoneId=&page=&size=` | `fine:read`, limited to the zones in the token (admin: all) | newest first, total in `X-Total-Count`; `status` defaults to `open`, `decided` = upheld, voided and withdrawn; `zoneId` must be one of the caller's zones (403 otherwise) |
 | `POST /api/v1/disputes/{id}/decision` | `fine:manage` + zone of the dispute (admin: any zone) | body `{outcome: upheld\|voided, note}` (note 10-1000 characters, mandatory); 200 + the dispute; 404 outside the caller's zones; 409 when already decided or withdrawn |
-| `GET /internal/v1/fines/{id}` | `X-Internal-Api-Key` | `{id, plate, country, userId, zoneId, siteId, amount, currency, paid, voided, disputed}` (`amount` + `currency` ISO 4217 are the fine's, i.e. the currency of its site; `siteId` always set: payment-service lets an operator pay a fine only at one of their sites); payment-service must not charge a voided fine nor start a payment while `disputed` |
+| `GET /internal/v1/fines/{id}` | `X-Internal-Api-Key` | `{id, plate, country, userId, zoneId, siteId, amount, currency, paid, voided, disputed, issuedAt, address}` (`amount` + `currency` ISO 4217 are the fine's, i.e. the currency of its site; `siteId` always set: payment-service lets an operator pay a fine only at one of their sites); payment-service must not charge a voided fine nor start a payment while `disputed`; `issuedAt` and `address` (the zone's, else the site's; the frozen evidence address first; null when unknown, never an error) are for the payer's receipt only |
 
 Fine JSON (read API and the response of the two commands; online payment goes through payment-service): `id, plate, country, siteId, zoneId, reason, amount, currency,
 issuedAt, paid, imagePath, paidAt, voided, voidedAt, disputed, disputeStatus`. `country` is the registration country of the plate (ISO 3166-1 alpha-2, upper case), never the country of the site. `reason` is the stored lower-case value (`no_parking | overstay | wrong_permit | boundary_exceeded | wrong_vehicle_type`),
@@ -413,6 +440,7 @@ as `PUBLIC` for this path and `POST` only, and `PublicFineService` checks the pl
 | consumed | `parkview.session` / `session.ended` | `plate, country?, zoneId, siteId?, endedAt, occurredAt` (read; the other fields of session-service are ignored) |
 | consumed | `parkview.mapping` / `map.updated` | `zoneId` (read; `versionNumber, spotCount, changeReason, timestamp(ms)` are ignored). Also published after zone-rule changes: harmless, the zone's spots are reloaded once |
 | published | `parkview.violation` / `violation.created` | `violationId, plate, country, zoneId, zoneAddress?, siteId?, siteAddress?, cameraId?, userId?, spotId, spotNumber?, violationType, graceMinutes, timestamp(ms), sessionId?` |
+| published | `parkview.violation` / `violation.grace.ending` | `violationId, plate, country, zoneId?, zoneAddress?, siteId, siteAddress?, userId?, spotId, violationType, graceEndsAt(ms), minutesLeft, timestamp(ms), sessionId?` (once per violation, shortly before the grace ends) |
 | published | `parkview.violation` / `violation.resolved` | `violationId, plate, country, zoneId, siteId?, reason (CORRECTED\|LEFT\|MANUAL), occurredAt` |
 | published | `parkview.violation` / `fine.issued` | `fineId, violationId, plate, country, userId?, zoneId, zoneAddress?, siteId, siteAddress?, amount, currency, timestamp(ms), violationType, sessionId?` |
 | published | `parkview.violation` / `fine.paid` | `fineId, plate, country, zoneId, siteId, amount, currency, method (online\|cash\|transfer\|other), occurredAt` |
@@ -454,7 +482,7 @@ and when the system upholds it because the fine was paid). None carries free tex
 
 **Transport (ADR 0021 of parkview-e2e).** The relay of `parkview-outbox` publishes every row to Kafka: the topic is the `topic` column (`parkview.violation`), the key is the aggregate id, the headers are `event-type` (the `event_type` column), `message-id` (the row id), `x-source` and `x-request-id`. `SPRING_KAFKA_BOOTSTRAP_SERVERS` must be set.
 
-Every event this service publishes (`violation.created`, `violation.resolved`, `fine.issued`, `fine.paid`, `fine.voided`, `fine.disputed`, `fine.dispute.decided`) is a row in `outbox_events`, written by
+Every event this service publishes (`violation.created`, `violation.grace.ending`, `violation.resolved`, `fine.issued`, `fine.paid`, `fine.voided`, `fine.disputed`, `fine.dispute.decided`) is a row in `outbox_events`, written by
 `OutboxService` of `parkview-outbox` in the same transaction as the state change (it refuses to run without one: a rollback leaves no event, a commit never loses one). The table, its columns and the relay are the same in every
 service that publishes events (platform standards, "Transactional outbox"); the table lives in this service's schema, so no other relay sees it. `OutboxRelay` (scheduled every `relay-interval`) claims due rows with `FOR UPDATE SKIP LOCKED`, sends them
 to Kafka with `acks=all` (idempotent producer) and marks them published after the acknowledgement; consumers get a JSON record, the row id as the `message-id` header (idempotency key), the header `event-type`, `x-source`
@@ -559,12 +587,12 @@ the mapped ones. Liquibase never creates or alters these views and this service 
 
 | View | Owner | Columns used | Read model class |
 |---|---|---|---|
-| `mapping.v_zones` | parking-mapping-service | `id`, `site_id`, `address`, `allows_parking`, `max_minutes`, `country`, `timezone` (null: `0` / `SE` / `Europe/Stockholm`) | `ZoneView` |
+| `mapping.v_zones` | parking-mapping-service | `id`, `site_id`, `address`, `price_per_hour` (null or zero: free; read for the parking status), `allows_parking`, `max_minutes`, `country`, `timezone` (null: `0` / `SE` / `Europe/Stockholm`) | `ZoneView` |
 | `mapping.v_sites` | parking-mapping-service | `id`, `address`, `country`, `currency` (the currency of the fines issued at the site), `timezone`, `price_per_hour`, `max_minutes`, `allows_parking` | `SiteView` |
 | `mapping.v_zone_rules` | parking-mapping-service | `id`, `site_id`, `zone_id` (null = site rule), `label`, `priority`, `enabled`, `vehicle_types` (`text[]`), `permit_required`, `weekdays` (`int[]`), `start_time`, `end_time` (`time`, read as text and parsed), `applies_holidays`, `max_minutes`, `no_parking` | `ZoneRuleView` |
 | `mapping.v_parking_spots` | parking-mapping-service | `id`, `site_id`, `zone_id`, `spot_number`, `type`, `shape` (only `polygon` is read for legacy spots), `permit_type`, `coordinates` (jsonb, null for a spot that only has a geo polygon: skipped), `boundary_grace_min`, `permit_grace_min`, `max_minutes` | `ParkingSpotView` |
 | `mapping.v_parking_spots` (camera views) | parking-mapping-service | `id`, `view_id` (uuid, null = legacy spot), `image_polygon` (jsonb, polygon in the view's corrected image) | `SpotPlacementView` |
-| `sessions.v_sessions` | session-service | `id`, `plate`, `site_id`, `zone_id`, `started_at`, `ended_at`, `voided_at`, `country` (the last column; a voided session is not active, so it never causes an `OVERSTAY`; a session matches the plate of its country only) | `SessionView` |
+| `sessions.v_sessions` | session-service | `id`, `plate`, `site_id`, `zone_id`, `started_at`, `ended_at`, `voided_at`, `country` (the last column; the parking status lists every active session of a plate; a voided session is not active, so it never causes an `OVERSTAY`; a session matches the plate of its country only) | `SessionView` |
 | `identity.v_user_plates` | authentication-service | `id`, `user_id`, `plate`, `country` (the last column, ADR 0025 D9) | `PlateOwnerView` |
 | `identity.v_user_sites` | authentication-service | `user_id`, `site_id` | `UserSiteView` |
 | `identity.v_user_permissions` | authentication-service | `user_id`, `permission` | `UserPermissionView` (`ReadModelPermissionDirectory`, only with `parkview.permissions.source=directory`, ADR 0022 D3; cache `parkview.permissions.cache-ttl` 30 s) |
@@ -628,6 +656,7 @@ Business settings, Spring property `parkview.rule-engine.*` (set with `SPRING_AP
 | `fine-amounts.<CURRENCY>.<violation-type>` (`no-parking`, `overstay`, `wrong-permit`, `boundary-exceeded`, `wrong-vehicle-type`) | SEK: `900` / `450` / `700` / `900` / `700`, no other currency | fine amounts per ISO 4217 currency. A fine takes the currency of its site (`mapping.v_sites.currency`). A currency listed here replaces the amounts of that currency as a whole; SEK keeps the defaults unless listed. A fine for a currency or a type without an amount is **not issued** (see Operations). An entry that is no ISO 4217 code or no positive amount stops the start |
 | `expire-sweep-ms` / `expire-batch-size` | `60000` / `20` | fine sweep delay and batch size |
 | `stale-minutes` / `stale-sweep-ms` | `15` / `60000` | re-confirmation window (resolve as `LEFT`) and sweep delay |
+| `grace-reminder-minutes` / `grace-reminder-sweep-ms` | `2` / `15000` | how long before the end of a grace period the reminder event goes out (`0` = off) and the sweep delay |
 | `fining-retry-delay` (`FINING_RETRY_DELAY`) | `PT15M` | how long the fine sweep leaves a violation alone after its fine could not be issued (site without valid currency, no fine amount); a positive duration (`PT15M` or `15m`), otherwise the start fails. The violation is fined at its next retry once the configuration is fixed |
 | `fine-freshness-seconds` | `120` | a violation is fined only if a detection confirmed it within this time when the fine sweep claims it (the vehicle must demonstrably still be there) |
 | `observation-max-age-seconds` | `600` | an observation older than this (event time) is dropped |

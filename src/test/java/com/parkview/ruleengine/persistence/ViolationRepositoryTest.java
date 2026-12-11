@@ -250,6 +250,42 @@ class ViolationRepositoryTest {
         assertThat(attempts).containsExactly("GOOD01");
     }
 
+    @Test
+    void theReminderGoesToAViolationWhoseGraceEndsSoonAndOnlyOnce() {
+        Violation soon = open("SOON01", spot, ViolationType.WRONG_PERMIT, NOW.minusSeconds(60), NOW.plusSeconds(90));
+        Violation later = open("LATE01", spot, ViolationType.NO_PARKING, NOW.minusSeconds(60), NOW.plusSeconds(900));
+        Violation passed = open("PAST01", spot, ViolationType.OVERSTAY, NOW.minusSeconds(60), NOW.minusSeconds(5));
+        Instant seenSince = NOW.minusSeconds(120);
+        Instant until = NOW.plusSeconds(120);
+
+        assertThat(violations.findDueForReminder(NOW, until, seenSince, PageRequest.of(0, 10))).containsExactly(soon.getId());
+        assertThat(claimReminder(soon.getId(), NOW)).isEqualTo(1);
+        // claimed: neither the query nor a second claim (another instance, a retry) gets it again
+        assertThat(violations.findDueForReminder(NOW, until, seenSince, PageRequest.of(0, 10))).isEmpty();
+        assertThat(claimReminder(soon.getId(), NOW)).isZero();
+        // a violation outside the window, or whose grace has passed, cannot be claimed
+        assertThat(claimReminder(later.getId(), NOW.plusSeconds(1))).isEqualTo(1);
+        assertThat(claimReminder(passed.getId(), NOW)).isZero();
+    }
+
+    @Test
+    void noReminderForAViolationThatWasFinedResolvedOrNotSeenLately() {
+        Violation fined = open("FIN001", spot, ViolationType.WRONG_PERMIT, NOW.minusSeconds(60), NOW.plusSeconds(60));
+        markFinedInDatabase(fined.getId());
+        Violation resolved = open("RES001", spot, ViolationType.NO_PARKING, NOW.minusSeconds(60), NOW.plusSeconds(60));
+        assertThat(resolve(resolved.getId(), ResolutionReason.CORRECTED)).isEqualTo(1);
+        Violation gone = open("GON001", spot, ViolationType.OVERSTAY, NOW.minusSeconds(60), NOW.plusSeconds(60));
+        jdbc.update("update spot_violations set last_seen_at = ? where id = ?", java.sql.Timestamp.from(NOW.minusSeconds(600)), gone.getId());
+
+        assertThat(violations.findDueForReminder(NOW, NOW.plusSeconds(120), NOW.minusSeconds(120), PageRequest.of(0, 10))).isEmpty();
+        assertThat(claimReminder(fined.getId(), NOW)).isZero();
+        assertThat(claimReminder(resolved.getId(), NOW)).isZero();
+    }
+
+    private int claimReminder(UUID id, Instant at) {
+        return tx.execute(s -> violations.markReminded(id, at));
+    }
+
     private int resolve(UUID id, ResolutionReason reason) {
         return tx.execute(s -> violations.resolveIfActive(id, reason, NOW));
     }

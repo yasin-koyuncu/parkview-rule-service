@@ -181,6 +181,19 @@ class JpaDirectoriesTest {
     }
 
     @Test
+    void aSpotIsFoundWithItsSiteZoneAndNumber() {
+        insertSpot("z1", "polygon", "paid", null, "[[0, 0], [0, 10], [10, 10]]", null, null);
+        UUID spot = jdbc.queryForObject("select id from mapping.parking_spots", UUID.class);
+
+        assertThat(spots.spotOf(spot)).hasValueSatisfying(ref -> {
+            assertThat(ref.zoneId()).isEqualTo("z1");
+            assertThat(ref.spotNumber()).isEqualTo("A1");
+            assertThat(ref.siteId()).isNotBlank();
+        });
+        assertThat(spots.spotOf(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
     void plateOwnerAndZoneAddressLookups() {
         UUID user = UUID.randomUUID();
         jdbc.update("insert into identity.user_plates (user_id, plate) values (?, 'ABC123')", user);

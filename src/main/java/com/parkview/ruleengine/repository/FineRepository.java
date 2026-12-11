@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -58,6 +59,14 @@ public interface FineRepository extends JpaRepository<Fine, UUID> {
     boolean existsByCountryAndPlateAndSiteIdAndZoneIdIsNullAndReasonAndIssuedAtGreaterThanEqual(String country, String plate,
                                                                                               String siteId, ViolationType reason,
                                                                                               Instant since);
+
+    /** When the plate was fined for this reason in this zone since {@code since}, voided or not (the count and days of an offence). */
+    @Query("select f.issuedAt from Fine f where f.country = :country and f.plate = :plate and f.zoneId = :zoneId and f.reason = :reason and f.issuedAt >= :since")
+    List<Instant> issuedAtOfZone(String country, String plate, String zoneId, ViolationType reason, Instant since);
+
+    /** Same, for a place without a zone: the fines of the site that have no zone either. */
+    @Query("select f.issuedAt from Fine f where f.country = :country and f.plate = :plate and f.siteId = :siteId and f.zoneId is null and f.reason = :reason and f.issuedAt >= :since")
+    List<Instant> issuedAtOfSite(String country, String plate, String siteId, ViolationType reason, Instant since);
 
     /**
      * Locks the row until the end of the transaction. Void, manual payment and the online payment event all decide on

@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -40,5 +41,12 @@ class JpaActiveSessionDirectory implements ActiveSessionDirectory {
                         country, normalizedPlate, place.siteId(), place.zoneId())
                 : sessions.findFirstByCountryAndPlateAndSiteIdAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc(
                         country, normalizedPlate, place.siteId());
+    }
+
+    @Override
+    public List<ActiveSession> activeSessionsOf(String country, String normalizedPlate) {
+        return sessions.findByCountryAndPlateAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc(country, normalizedPlate).stream()
+                .map(s -> new ActiveSession(s.getId(), s.getSiteId(), s.getZoneId(), s.getStartedAt()))
+                .toList();
     }
 }

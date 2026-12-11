@@ -3,12 +3,15 @@ package com.parkview.ruleengine.controller;
 import com.parkview.platform.domain.Strings;
 import com.parkview.ruleengine.domain.PlatePermit;
 import com.parkview.ruleengine.dto.request.CreatePermitRequest;
+import com.parkview.ruleengine.dto.response.MyPermitResponse;
 import com.parkview.ruleengine.dto.response.PermitResponse;
 import com.parkview.ruleengine.mapper.PermitMapper;
 import com.parkview.ruleengine.security.RuleAccessPolicy;
 import com.parkview.ruleengine.util.PlateCountries;
+import com.parkview.platform.security.PlateDirectory;
 import com.parkview.platform.security.servlet.AuthenticatedUser;
 import com.parkview.platform.security.servlet.CurrentUser;
+import com.parkview.ruleengine.service.violation.MyPermitService;
 import com.parkview.ruleengine.service.violation.PermitService;
 import com.parkview.platform.web.PagedResponses;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,6 +48,8 @@ public class PermitController {
     private static final Sort NEWEST_FIRST = Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("id"));
 
     private final PermitService permitService;
+    private final MyPermitService myPermits;
+    private final PlateDirectory plateDirectory;
     private final CurrentUser currentUser;
     private final RuleAccessPolicy accessPolicy;
 
@@ -93,6 +98,17 @@ public class PermitController {
         return PagedResponses.of(permitService
                 .search(country, plate, site, zone, visibleSites, PagedResponses.pageable(page, size, NEWEST_FIRST))
                 .map(PermitMapper::toResponse));
+    }
+
+    @GetMapping("/mine")
+    @PreAuthorize("hasRole('DRIVER')")
+    @Operation(summary = "The permits of my own plates",
+            description = "For a driver: the permits (valid now or later, not ended) of the plates the caller has registered, with the place in words "
+                    + "(the address of the zone, else of the site; none for a permit valid at every site). Which plates are theirs is decided here, "
+                    + "never by the request. Oldest start first.")
+    @ApiResponse(responseCode = "200", description = "The permits, possibly none")
+    public List<MyPermitResponse> mine() {
+        return myPermits.of(plateDirectory.countryPlateKeysOf(currentUser.require().userId()));
     }
 
     @GetMapping("/{id}")

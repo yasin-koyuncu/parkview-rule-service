@@ -8,6 +8,7 @@ import com.parkview.ruleengine.domain.Violation;
 import com.parkview.ruleengine.domain.type.ResolutionReason;
 import com.parkview.ruleengine.domain.value.ParkingSpot;
 import com.parkview.ruleengine.dto.event.ViolationCreatedEvent;
+import com.parkview.ruleengine.dto.event.ViolationGraceEndingEvent;
 import com.parkview.ruleengine.dto.event.ViolationResolvedEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -15,7 +16,7 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 
 /**
- * The violation events of the catalogue ({@code violation.created}, {@code violation.resolved}): the payload of each and the event
+ * The violation events of the catalogue ({@code violation.created}, {@code violation.grace.ending}, {@code violation.resolved}): the payload of each and the event
  * type it goes out with. They are written to the outbox in the transaction of the change ({@link OutboxService}) and published by the
  * relay; all events of one violation share the aggregate id, so they go out in the order they were written.
  */
@@ -38,6 +39,18 @@ class ViolationEvents {
                         zoneAddress, spot.siteId(), sites.addressOf(spot.siteId()).orElse(null), cameraId, violation.getUserId(),
                         spot.id(), spot.spotNumber(), violation.getViolationType(), graceMinutes, at.toEpochMilli(),
                         violation.getSessionId()));
+    }
+
+    /** The reminder before the grace ends (ADR 0026 D9); {@code now} is the moment it was claimed. */
+    void graceEnding(Violation violation, Instant now) {
+        String zoneAddress = violation.getZoneId() == null ? null : zones.addressOf(violation.getZoneId()).orElse(null);
+        long secondsLeft = Math.max(0, violation.getGraceUntil().getEpochSecond() - now.getEpochSecond());
+        int minutesLeft = (int) Math.max(1, (secondsLeft + 59) / 60);
+        outbox.enqueue(AGGREGATE_VIOLATION, violation.getId(), RuleEvents.VIOLATION_TOPIC,
+                RuleEvents.VIOLATION_GRACE_ENDING, new ViolationGraceEndingEvent(violation.getId(), violation.getPlate(), violation.getCountry(),
+                        violation.getZoneId(), zoneAddress, violation.getSiteId(), sites.addressOf(violation.getSiteId()).orElse(null),
+                        violation.getUserId(), violation.getSpotId(), violation.getViolationType(), violation.getGraceUntil().toEpochMilli(),
+                        minutesLeft, now.toEpochMilli(), violation.getSessionId()));
     }
 
     void resolved(Violation violation, ResolutionReason reason, Instant at) {

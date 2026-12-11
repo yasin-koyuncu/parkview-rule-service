@@ -3,6 +3,7 @@ package com.parkview.ruleengine.dto.response;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.UUID;
 
 @Schema(description = "Fine as needed by payment-service to create a checkout")
@@ -17,6 +18,8 @@ public record InternalFineResponse(
         @Schema(description = "ISO 4217 code of the amount", example = "SEK") String currency,
         boolean paid,
         @Schema(description = "True when an operator voided the fine; payment-service must not charge it") boolean voided,
-        @Schema(description = "True while a dispute is open; payment-service must not start a payment for it") boolean disputed
+        @Schema(description = "True while a dispute is open; payment-service must not start a payment for it") boolean disputed,
+        @Schema(description = "When the fine was issued; shown on the payer's receipt") Instant issuedAt,
+        @Schema(description = "The address of the zone, else of the site; null when unknown. For the payer's receipt only") String address
 ) {
 }

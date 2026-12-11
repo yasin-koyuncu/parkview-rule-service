@@ -51,7 +51,7 @@ class RuleSummariesTest {
         when(ruleCache.rulesOf(Place.of(ZONE_ID, ZONE_ID))).thenReturn(List.of());
         when(vehicles.lookup(anyString(), anyString())).thenReturn(Optional.empty());
         when(sessions.startOfActiveSession(anyString(), anyString(), any(Place.class))).thenReturn(Optional.empty());
-        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(true);
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any(), any())).thenReturn(true);
     }
 
     private static ParkingSpot spot(String type, String permitType, int maxMinutes) {
@@ -112,7 +112,7 @@ class RuleSummariesTest {
 
     @Test
     void aMissingPermitNamesWhatTheSpotAndTheRuleDemand() {
-        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(false);
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any(), any())).thenReturn(false);
 
         Finding spotOnly = assess(spot("permit", "Resident", 0), true, 0);
         Finding both = assess(spot("permit", "resident", 0), true, 0, Rules.rule().permit("disabled").build());

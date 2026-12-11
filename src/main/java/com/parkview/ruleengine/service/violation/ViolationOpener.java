@@ -4,11 +4,13 @@ import com.parkview.platform.security.Plates;
 import com.parkview.ruleengine.client.ActiveSessionDirectory;
 import com.parkview.ruleengine.client.PlateOwnerDirectory;
 import com.parkview.ruleengine.config.RuleEngineProperties;
+import com.parkview.ruleengine.country.CountryRulesRegistry;
 import com.parkview.ruleengine.domain.Violation;
 import com.parkview.ruleengine.domain.type.ViolationType;
 import com.parkview.ruleengine.domain.value.ParkingSpot;
 import com.parkview.ruleengine.engine.EngineMetrics;
 import com.parkview.ruleengine.repository.ViolationRepository;
+import com.parkview.ruleengine.service.cache.RuleCacheService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -37,11 +39,16 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ViolationOpener {
 
+    /** How far back the fines of one offence are looked for: an offence has at most five fines, one a calendar day. */
+    private static final Duration OFFENCE_WINDOW = Duration.ofDays(5);
+
     private final ViolationRepository violations;
     private final PlateOwnerDirectory plateOwners;
     private final ActiveSessionDirectory sessions;
     private final ViolationEvents events;
     private final FineHistory fineHistory;
+    private final RuleCacheService places;
+    private final CountryRulesRegistry countryRules;
     private final RuleEngineProperties properties;
     private final EngineMetrics metrics;
     private final Clock clock;
@@ -97,7 +104,28 @@ public class ViolationOpener {
                     properties.refineBlockHours());
             return;
         }
+        if (!countryAllowsAnotherFine(spot, type, country, plate, observedAt)) {
+            return;
+        }
         open(spot, type, country, plate, cameraId, ruleSummary, observedAt);
+    }
+
+    /**
+     * What the law of the place's country adds to the engine's own block: in Sweden a new fine for the same offence only for each commenced
+     * calendar day and at most five (lag 1976:206, lag 1984:318, 5 §). The fines of the last days stand for "the same offence".
+     */
+    private boolean countryAllowsAnotherFine(ParkingSpot spot, ViolationType type, String country, String plate, Instant now) {
+        List<Instant> earlier = fineHistory.finesSince(spot.place(), type, country, plate, now.minus(OFFENCE_WINDOW));
+        if (earlier.isEmpty()) {
+            return true;
+        }
+        var place = places.placeOf(spot.place());
+        boolean allowed = countryRules.forCountry(place.country()).mayFineAgain(earlier, now, place.timezone());
+        if (!allowed) {
+            log.debug("A fine for {} at site {} zone {} was already issued for this offence ({} in the last days): no new violation", type,
+                    spot.siteId(), spot.zoneId(), earlier.size());
+        }
+        return allowed;
     }
 
     private void touchIfDue(Violation violation, Instant now) {

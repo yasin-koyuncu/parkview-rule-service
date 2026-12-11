@@ -104,6 +104,13 @@ public class Violation {
     @Column(name = "fining_retry_at")
     private Instant finingRetryAt;
 
+    /**
+     * When the reminder that the grace period is about to end was published (ADR 0026 D9); null while none was. Set only by the guarded update
+     * {@code ViolationRepository.markReminded}, which is what makes the reminder go out once however many instances sweep.
+     */
+    @Column(name = "reminded_at")
+    private Instant remindedAt;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;

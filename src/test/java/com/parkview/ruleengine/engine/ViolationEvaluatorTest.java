@@ -62,7 +62,7 @@ class ViolationEvaluatorTest {
         when(ruleCache.rulesOf(Place.of(ZONE_ID, ZONE_ID))).thenReturn(List.of());
         when(vehicles.lookup(anyString(), anyString())).thenReturn(Optional.empty());
         when(sessions.startOfActiveSession(anyString(), anyString(), any(Place.class))).thenReturn(Optional.empty());
-        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(true);
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any(), any())).thenReturn(true);
     }
 
     private void build(RuleEngineProperties props) {
@@ -150,7 +150,7 @@ class ViolationEvaluatorTest {
     void noParkingComesBeforeEverythingElse() {
         withRules(Rules.rule().noParking().permit("resident").maxMinutes(1).build());
         registryKnows(VehicleClass.CAR, Fuel.OTHER);
-        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(false);
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any(), any())).thenReturn(false);
 
         assertThat(evaluate(spot("ev"), false, PLATE, VehicleClass.CAR, 0)).contains(ViolationType.NO_PARKING);
     }
@@ -203,7 +203,7 @@ class ViolationEvaluatorTest {
     void aWrongVehicleTypeComesBeforeAWrongPermit() {
         registryKnows(VehicleClass.CAR, Fuel.OTHER);
         withRules(Rules.rule().permit("resident").build());
-        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(false);
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any(), any())).thenReturn(false);
 
         assertThat(evaluate(spot("ev"))).contains(ViolationType.WRONG_VEHICLE_TYPE);
     }
@@ -212,11 +212,11 @@ class ViolationEvaluatorTest {
 
     @Test
     void aPermitSpotNeedsAPermitOfItsType() {
-        when(permits.holdsAll("SE", PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("resident"), NOW)).thenReturn(false);
+        when(permits.holdsAll(eq("SE"), eq(PLATE), eq(Place.of(ZONE_ID, ZONE_ID)), any(), eq(Set.of("resident")), eq(NOW))).thenReturn(false);
 
         assertThat(evaluate(spot("permit", "resident", 0))).contains(ViolationType.WRONG_PERMIT);
 
-        when(permits.holdsAll("SE", PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("resident"), NOW)).thenReturn(true);
+        when(permits.holdsAll(eq("SE"), eq(PLATE), eq(Place.of(ZONE_ID, ZONE_ID)), any(), eq(Set.of("resident")), eq(NOW))).thenReturn(true);
 
         assertThat(evaluate(spot("permit", "resident", 0))).isEmpty();
     }
@@ -230,11 +230,11 @@ class ViolationEvaluatorTest {
 
     @Test
     void aDisabledSpotNeedsADisabledPermit() {
-        when(permits.holdsAll("SE", PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("disabled"), NOW)).thenReturn(false);
+        when(permits.holdsAll(eq("SE"), eq(PLATE), eq(Place.of(ZONE_ID, ZONE_ID)), any(), eq(Set.of("disabled")), eq(NOW))).thenReturn(false);
 
         assertThat(evaluate(spot("disabled"))).contains(ViolationType.WRONG_PERMIT);
 
-        when(permits.holdsAll("SE", PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("disabled"), NOW)).thenReturn(true);
+        when(permits.holdsAll(eq("SE"), eq(PLATE), eq(Place.of(ZONE_ID, ZONE_ID)), any(), eq(Set.of("disabled")), eq(NOW))).thenReturn(true);
 
         assertThat(evaluate(spot("disabled"))).isEmpty();
     }
@@ -242,7 +242,7 @@ class ViolationEvaluatorTest {
     @Test
     void theDecidingRulesPermitIsRequiredOnAnyRegularSpot() {
         withRules(Rules.rule().permit("Resident").build());
-        when(permits.holdsAll("SE", PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("resident"), NOW)).thenReturn(false);
+        when(permits.holdsAll(eq("SE"), eq(PLATE), eq(Place.of(ZONE_ID, ZONE_ID)), any(), eq(Set.of("resident")), eq(NOW))).thenReturn(false);
 
         assertThat(evaluate(spot("paid"))).contains(ViolationType.WRONG_PERMIT);
     }
@@ -260,10 +260,10 @@ class ViolationEvaluatorTest {
     @Test
     void spotAndRulePermitsAreCheckedTogetherInOneQuery() {
         withRules(Rules.rule().permit("loading").build());
-        when(permits.holdsAll("SE", PLATE, Place.of(ZONE_ID, ZONE_ID), Set.of("resident", "loading"), NOW)).thenReturn(false);
+        when(permits.holdsAll(eq("SE"), eq(PLATE), eq(Place.of(ZONE_ID, ZONE_ID)), any(), eq(Set.of("resident", "loading")), eq(NOW))).thenReturn(false);
 
         assertThat(evaluate(spot("permit", "resident", 0))).contains(ViolationType.WRONG_PERMIT);
-        verify(permits, times(1)).holdsAll(anyString(), anyString(), any(Place.class), any(), any());
+        verify(permits, times(1)).holdsAll(anyString(), anyString(), any(Place.class), any(), any(), any());
     }
 
     @Test
@@ -272,7 +272,7 @@ class ViolationEvaluatorTest {
 
         evaluate(spot("permit", "resident", 0));
 
-        verify(permits).holdsAll(eq("SE"), eq(PLATE), eq(Place.of(ZONE_ID, ZONE_ID)), eq(Set.of("resident")), eq(NOW));
+        verify(permits).holdsAll(eq("SE"), eq(PLATE), eq(Place.of(ZONE_ID, ZONE_ID)), any(), eq(Set.of("resident")), eq(NOW));
     }
 
     @Test
@@ -356,7 +356,7 @@ class ViolationEvaluatorTest {
 
     @Test
     void aWrongPermitComesBeforeOverstay() {
-        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(false);
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any(), any())).thenReturn(false);
         when(sessions.startOfActiveSession("SE", PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(500 * 60)));
 
         assertThat(evaluate(spot("permit", "resident", 0), true, PLATE, VehicleClass.CAR, 120)).contains(ViolationType.WRONG_PERMIT);
@@ -438,8 +438,8 @@ class ViolationEvaluatorTest {
     @Test
     void aPermitOfTheSwedishPlateDoesNotCoverTheSameTextOnANorwegianPlate() {
         Place place = Place.of(ZONE_ID, ZONE_ID);
-        when(permits.holdsAll("SE", PLATE, place, Set.of("resident"), NOW)).thenReturn(true);
-        when(permits.holdsAll("NO", PLATE, place, Set.of("resident"), NOW)).thenReturn(false);
+        when(permits.holdsAll(eq("SE"), eq(PLATE), eq(place), any(), eq(Set.of("resident")), eq(NOW))).thenReturn(true);
+        when(permits.holdsAll(eq("NO"), eq(PLATE), eq(place), any(), eq(Set.of("resident")), eq(NOW))).thenReturn(false);
         ParkingSpot permitSpot = spot("permit", "resident", 0);
 
         assertThat(evaluator.evaluate(new Observation(zone(0), permitSpot, true, PLATE, "SE", VehicleClass.CAR, NOW))).isEmpty();
@@ -465,5 +465,14 @@ class ViolationEvaluatorTest {
 
         assertThat(evaluator.evaluate(norwegianCarInSwedishZone(spot("no_parking"), VehicleClass.CAR))).contains(ViolationType.NO_PARKING);
         assertThat(evaluator.evaluate(norwegianCarInSwedishZone(spot("paid"), VehicleClass.CAR))).isEmpty();
+    }
+
+    @Test
+    void thePermitIsAskedForTheSpotTheCarStandsIn() {
+        ParkingSpot spot = spot("permit", "resident", 0);
+
+        evaluate(spot);
+
+        verify(permits).holdsAll(eq("SE"), eq(PLATE), eq(Place.of(ZONE_ID, ZONE_ID)), eq(spot.id()), eq(Set.of("resident")), eq(NOW));
     }
 }
