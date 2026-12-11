@@ -222,6 +222,18 @@ class JpaDirectoriesTest {
     }
 
     @Test
+    void theNameOfASiteIsReadAndABlankOrUnknownOneIsEmpty() {
+        jdbc.update("delete from mapping.sites where id like 'nm-%'");
+        jdbc.update("insert into mapping.sites (id, name) values ('nm-1', 'Huddinge sjukhusområde'), ('nm-blank', '  ')");
+        JpaSiteDirectory sites = new JpaSiteDirectory(siteViews);
+
+        assertThat(sites.nameOf("nm-1")).contains("Huddinge sjukhusområde");
+        assertThat(sites.nameOf("nm-blank")).isEmpty();
+        assertThat(sites.nameOf("nm-unknown")).isEmpty();
+        assertThat(sites.nameOf(null)).isEmpty();
+    }
+
+    @Test
     void zoneInfoAppliesDefaultsForNullColumns() {
         jdbc.update("insert into mapping.zones (id, address, max_minutes, country, timezone) values ('z1', 'Storgatan 1', 90, 'NO', 'Europe/Oslo')");
         jdbc.update("insert into mapping.zones (id) values ('z2')");

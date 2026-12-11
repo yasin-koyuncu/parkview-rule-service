@@ -9,6 +9,7 @@ import com.parkview.platform.security.servlet.InternalApiKeyFilter;
 import com.parkview.ruleengine.service.fine.FineAddress;
 import com.parkview.ruleengine.service.fine.FineQueryService;
 import com.parkview.platform.web.ResourceNotFoundException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -26,6 +27,7 @@ import static com.parkview.ruleengine.controller.WebTestSupport.INTERNAL_KEY;
 import static com.parkview.ruleengine.controller.WebTestSupport.OPS_KEY;
 import static com.parkview.ruleengine.controller.WebTestSupport.PREVIOUS_KEY;
 import static com.parkview.ruleengine.controller.WebTestSupport.user;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -54,6 +56,11 @@ class InternalFineControllerTest {
     @MockitoBean
     FineAddress fineAddress;
 
+    @BeforeEach
+    void unknownPlaceByDefault() {
+        when(fineAddress.of(any())).thenReturn(new FineAddress.Place(null, null));
+    }
+
     private Fine fine() {
         Instant t = Instant.parse("2026-10-09T10:00:00Z");
         Violation v = Violation.open(UUID.randomUUID(), "z1", "z1", "ABC123", null, ViolationType.WRONG_PERMIT, t, t);
@@ -66,7 +73,7 @@ class InternalFineControllerTest {
     void returnsTheFineForTheInternalKey() throws Exception {
         Fine fine = fine();
         when(fineService.get(fine.getId())).thenReturn(fine);
-        when(fineAddress.of(fine)).thenReturn("Storgatan 1");
+        when(fineAddress.of(fine)).thenReturn(new FineAddress.Place("Storgatan 1", "Huddinge sjukhusområde"));
 
         mvc.perform(get("/internal/v1/fines/{id}", fine.getId()).header(InternalApiKeyFilter.HEADER, INTERNAL_KEY))
                 .andExpect(status().isOk())
@@ -85,7 +92,8 @@ class InternalFineControllerTest {
                 .andExpect(jsonPath("$.country").value("SE"))
                 .andExpect(jsonPath("$.issuedAt").exists())
                 .andExpect(jsonPath("$.address").value("Storgatan 1"))
-                .andExpect(jsonPath("$.length()").value(13));
+                .andExpect(jsonPath("$.siteName").value("Huddinge sjukhusområde"))
+                .andExpect(jsonPath("$.length()").value(14));
     }
 
     @Test

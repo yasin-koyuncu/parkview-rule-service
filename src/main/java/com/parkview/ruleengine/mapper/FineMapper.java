@@ -4,6 +4,7 @@ import com.parkview.ruleengine.domain.type.DisputeStatus;
 import com.parkview.ruleengine.domain.Fine;
 import com.parkview.ruleengine.dto.response.FineResponse;
 import com.parkview.ruleengine.dto.response.InternalFineResponse;
+import com.parkview.ruleengine.service.fine.FineAddress;
 
 import java.util.Locale;
 
@@ -14,9 +15,9 @@ public final class FineMapper {
 
     /** @param disputed whether a dispute is open: payment-service must not start a payment for the fine */
     /** @param address the address of the zone, else of the site, null when unknown (see {@code FineAddress}) */
-    public static InternalFineResponse toInternalResponse(Fine f, boolean disputed, String address) {
+    public static InternalFineResponse toInternalResponse(Fine f, boolean disputed, FineAddress.Place place) {
         return new InternalFineResponse(f.getId(), f.getPlate(), f.getCountry(), f.getUserId(), f.getZoneId(), f.getSiteId(),
-                f.getAmount(), f.getCurrency(), f.isPaid(), f.isVoided(), disputed, f.getIssuedAt(), address);
+                f.getAmount(), f.getCurrency(), f.isPaid(), f.isVoided(), disputed, f.getIssuedAt(), place.address(), place.siteName());
     }
 
     /**
