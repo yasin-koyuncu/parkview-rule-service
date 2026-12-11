@@ -42,7 +42,7 @@ class FineAddressTest {
         when(zones.addressOf("z1")).thenReturn(Optional.of("Zongatan 1"));
         when(sites.addressOf("s1")).thenReturn(Optional.of("Sitevägen 2"));
 
-        assertThat(address.of(fine)).isEqualTo("Zongatan 1");
+        assertThat(address.of(fine).address()).isEqualTo("Zongatan 1");
     }
 
     @Test
@@ -51,7 +51,7 @@ class FineAddressTest {
         when(evidence.findById(fine.getId())).thenReturn(Optional.empty());
         when(sites.addressOf("s1")).thenReturn(Optional.of("Sitevägen 2"));
 
-        assertThat(address.of(fine)).isEqualTo("Sitevägen 2");
+        assertThat(address.of(fine).address()).isEqualTo("Sitevägen 2");
     }
 
     @Test
@@ -63,7 +63,7 @@ class FineAddressTest {
         when(evidence.findById(fine.getId())).thenReturn(Optional.of(frozen));
         when(zones.addressOf("z1")).thenReturn(Optional.of("Zongatan 1"));
 
-        assertThat(address.of(fine)).isEqualTo("Gamla vägen 3");
+        assertThat(address.of(fine).address()).isEqualTo("Gamla vägen 3");
     }
 
     @Test
@@ -73,6 +73,17 @@ class FineAddressTest {
         when(zones.addressOf("z1")).thenReturn(Optional.empty());
         when(sites.addressOf("s1")).thenReturn(Optional.empty());
 
-        assertThat(address.of(fine)).isNull();
+        assertThat(address.of(fine)).isEqualTo(new FineAddress.Place(null, null));
+    }
+
+    @Test
+    void theSiteNameIsTheNameOfTheSiteAsItIsNowEvenWhenTheAddressIsFrozen() {
+        Fine fine = fine("z1");
+        FineEvidence frozen = mock(FineEvidence.class);
+        when(frozen.getZoneAddress()).thenReturn("Zongatan 1");
+        when(evidence.findById(fine.getId())).thenReturn(Optional.of(frozen));
+        when(sites.nameOf("s1")).thenReturn(Optional.of("Huddinge sjukhusområde"));
+
+        assertThat(address.of(fine)).isEqualTo(new FineAddress.Place("Zongatan 1", "Huddinge sjukhusområde"));
     }
 }

@@ -15,6 +15,7 @@ import com.parkview.ruleengine.dto.response.EvidenceResponse;
 import com.parkview.ruleengine.dto.response.ExplanationResponse;
 import com.parkview.ruleengine.dto.response.FineResponse;
 import com.parkview.ruleengine.dto.response.InternalFineResponse;
+import com.parkview.ruleengine.service.fine.FineAddress;
 import com.parkview.ruleengine.service.fine.DisputeDetails;
 import com.parkview.ruleengine.service.fine.FineExplanation;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,8 +65,8 @@ class DisputeAndEvidenceMapperTest {
 
     @Test
     void theInternalResponseSaysWhetherTheFineIsUnderDispute() {
-        InternalFineResponse open = FineMapper.toInternalResponse(fine, true, "Storgatan 1");
-        InternalFineResponse none = FineMapper.toInternalResponse(fine, false, null);
+        InternalFineResponse open = FineMapper.toInternalResponse(fine, true, new FineAddress.Place("Storgatan 1", "Huddinge sjukhusområde"));
+        InternalFineResponse none = FineMapper.toInternalResponse(fine, false, new FineAddress.Place(null, null));
 
         assertThat(open.disputed()).isTrue();
         assertThat(none.disputed()).isFalse();
@@ -74,7 +75,9 @@ class DisputeAndEvidenceMapperTest {
         assertThat(open.voided()).isFalse();
         assertThat(open.issuedAt()).isEqualTo(fine.getIssuedAt());
         assertThat(open.address()).isEqualTo("Storgatan 1");
+        assertThat(open.siteName()).isEqualTo("Huddinge sjukhusområde");
         assertThat(none.address()).isNull();
+        assertThat(none.siteName()).isNull();
     }
 
     // ---- disputes ----
