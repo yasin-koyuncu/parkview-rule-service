@@ -26,6 +26,9 @@ public class SiteView {
     @Id
     private String id;
 
+    @Column(name = "name")
+    private String name;
+
     @Column(name = "address")
     private String address;
 

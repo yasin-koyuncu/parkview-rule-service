@@ -20,6 +20,7 @@ public record InternalFineResponse(
         @Schema(description = "True when an operator voided the fine; payment-service must not charge it") boolean voided,
         @Schema(description = "True while a dispute is open; payment-service must not start a payment for it") boolean disputed,
         @Schema(description = "When the fine was issued; shown on the payer's receipt") Instant issuedAt,
-        @Schema(description = "The address of the zone, else of the site; null when unknown. For the payer's receipt only") String address
+        @Schema(description = "The address of the zone, else of the site; null when unknown. For the payer's receipt only") String address,
+        @Schema(description = "The name of the site (the area); null when unknown. For the payer's receipt only") String siteName
 ) {
 }

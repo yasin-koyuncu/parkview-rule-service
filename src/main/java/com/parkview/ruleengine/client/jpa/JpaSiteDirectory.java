@@ -25,6 +25,12 @@ class JpaSiteDirectory implements SiteDirectory {
     }
 
     @Override
+    public Optional<String> nameOf(String siteId) {
+        return siteId == null ? Optional.empty()
+                : sites.findById(siteId).map(SiteView::getName).filter(n -> n != null && !n.isBlank());
+    }
+
+    @Override
     public Optional<String> currencyOf(String siteId) {
         if (siteId == null) {
             return Optional.empty();
