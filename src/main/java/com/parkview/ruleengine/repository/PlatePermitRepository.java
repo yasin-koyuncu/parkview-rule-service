@@ -1,8 +1,10 @@
 package com.parkview.ruleengine.repository;
 
 import com.parkview.ruleengine.domain.PlatePermit;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.Instant;
@@ -50,4 +52,57 @@ public interface PlatePermitRepository extends JpaRepository<PlatePermit, UUID>,
               and p.validFrom <= :at and (p.validTo is null or p.validTo > :at)
             """)
     long countHeldTypesAtSite(String country, String plate, Collection<String> permitTypes, String siteId, UUID spotId, Instant at);
+
+    /**
+     * Permits that run out within the window and whose first notice has not been claimed: started, not ended, ending at or before {@code until}, and
+     * held by a plate some driver has registered (a permit nobody can be told about is not looked at, so a driver who registers the plate later is
+     * still told). Soonest end first.
+     */
+    @Query("""
+            select p from PlatePermit p
+            where p.expirySoonSentAt is null and p.validFrom <= :now and p.validTo > :now and p.validTo <= :until
+              and exists (select 1 from PlateOwnerView o where o.country = p.country and o.plate = p.plate)
+            order by p.validTo, p.id
+            """)
+    List<PlatePermit> findDueForSoonNotice(Instant now, Instant until, Pageable limit);
+
+    /** The same for the second notice. */
+    @Query("""
+            select p from PlatePermit p
+            where p.expiryUrgentSentAt is null and p.validFrom <= :now and p.validTo > :now and p.validTo <= :until
+              and exists (select 1 from PlateOwnerView o where o.country = p.country and o.plate = p.plate)
+            order by p.validTo, p.id
+            """)
+    List<PlatePermit> findDueForUrgentNotice(Instant now, Instant until, Pageable limit);
+
+    /**
+     * Claims the first notice of one permit: the state is in the {@code where} clause, so of several instances exactly one gets 1 and publishes. Runs
+     * in the transaction that writes the event.
+     */
+    @Modifying
+    @Query("""
+            update PlatePermit p set p.expirySoonSentAt = :at
+            where p.id = :id and p.expirySoonSentAt is null and p.validTo > :at
+            """)
+    int claimSoonNotice(UUID id, Instant at);
+
+    /** Claims the second notice; it also closes the first, which would be out of date after it. */
+    @Modifying
+    @Query("""
+            update PlatePermit p set p.expiryUrgentSentAt = :at, p.expirySoonSentAt = coalesce(p.expirySoonSentAt, :at)
+            where p.id = :id and p.expiryUrgentSentAt is null and p.validTo > :at
+            """)
+    int claimUrgentNotice(UUID id, Instant at);
+
+    /**
+     * How many other permits of the same plate and type cover the same place and are still valid when this one ends (a renewal granted ahead of time):
+     * the driver is not told that the permit ends when another one takes over.
+     */
+    @Query("""
+            select count(q) from PlatePermit q, PlatePermit p
+            where p.id = :id and q.id <> p.id and q.country = p.country and q.plate = p.plate and lower(q.permitType) = lower(p.permitType)
+              and (q.siteId is null or q.siteId = p.siteId) and (q.zoneId is null or q.zoneId = p.zoneId) and (q.spotId is null or q.spotId = p.spotId)
+              and q.validFrom <= p.validTo and (q.validTo is null or q.validTo > p.validTo)
+            """)
+    long countTakingOver(UUID id);
 }
