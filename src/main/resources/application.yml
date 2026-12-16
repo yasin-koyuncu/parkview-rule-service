@@ -93,6 +93,9 @@ parkview:
     permit-expiry-soon-days: 7
     permit-expiry-urgent-hours: 24
     permit-expiry-sweep-ms: 600000
+    # notice before the longest stay of a parking (ADR 0036): minutes before the limit, 0 = off; delay between sweeps
+    session-limit-notice-minutes: 15
+    session-limit-sweep-ms: 60000
     touch-interval-seconds: 10
     spot-cache-ttl-minutes: 5
     spot-cache-negative-ttl-seconds: 15

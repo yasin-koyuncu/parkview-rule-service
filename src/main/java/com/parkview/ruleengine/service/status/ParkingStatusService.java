@@ -51,10 +51,18 @@ public class ParkingStatusService {
                 .toList();
     }
 
-    private ParkingStatus statusOf(String country, String plate, ActiveSession session, Instant now) {
+    /**
+     * What the rules say about one running parking at {@code now}, without the open violation: the mode, the limit and when it is reached. For the
+     * notice before the longest stay (ADR 0036), which looks at parkings that have no violation yet.
+     */
+    public ParkingStatus ruleStatusOf(String country, String plate, ActiveSession session, Instant now) {
         Place place = Place.of(session.siteId(), session.zoneId());
-        ParkingStatus status = evaluator.evaluate(new Subject(session.id(), plate, country, place, session.startedAt()),
+        return evaluator.evaluate(new Subject(session.id(), plate, country, place, session.startedAt()),
                 ruleCache.rulesOf(place), ruleCache.placeOf(place), tariffs.pricePerHourOf(place).orElse(null), now);
+    }
+
+    private ParkingStatus statusOf(String country, String plate, ActiveSession session, Instant now) {
+        ParkingStatus status = ruleStatusOf(country, plate, session, now);
         return openViolationOf(country, plate, session)
                 .map(v -> status.withViolation(v.getViolationType(), v.getGraceUntil()))
                 .orElse(status);
