@@ -1,8 +1,12 @@
 package com.parkview.ruleengine.readmodel;
 
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,4 +33,18 @@ public interface SessionViewRepository extends Repository<SessionView, UUID> {
 
     /** Every session of the plate that has neither ended nor been voided, most recently started first. */
     List<SessionView> findByCountryAndPlateAndEndedAtIsNullAndVoidedAtIsNullOrderByStartedAtDesc(String country, String plate);
+
+    /**
+     * The running parkings of a plate a driver has registered whose notice before the longest stay has not been claimed yet, in the order
+     * (start, id), the ones after {@code (afterStart, afterId)}: the sweep walks them page by page (ADR 0036). A parking of a plate nobody has registered
+     * is not looked at, so a driver who registers it later is still told if the window is still open.
+     */
+    @Query("""
+            select s from SessionView s
+            where s.endedAt is null and s.voidedAt is null
+              and (s.startedAt > :afterStart or (s.startedAt = :afterStart and s.id > :afterId))
+              and not exists (select 1 from SessionLimitNotice n where n.sessionId = s.id)
+              and exists (select 1 from PlateOwnerView o where o.country = s.country and o.plate = s.plate)
+            order by s.startedAt, s.id""")
+    List<SessionView> findUnannounced(@Param("afterStart") Instant afterStart, @Param("afterId") UUID afterId, Pageable page);
 }

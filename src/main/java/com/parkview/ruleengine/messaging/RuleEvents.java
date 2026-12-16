@@ -25,6 +25,8 @@ public final class RuleEvents {
     public static final String VIOLATION_GRACE_ENDING = "violation.grace.ending";
     /** A permit is about to run out (ADR 0035): on the same topic, which carries the events of the rule service. */
     public static final String PERMIT_EXPIRING = "permit.expiring";
+    /** A parking is about to reach its longest stay (ADR 0036): on the same topic. */
+    public static final String SESSION_LIMIT_ENDING = "session.limit.ending";
     public static final String FINE_ISSUED = "fine.issued";
     public static final String FINE_PAID = "fine.paid";
     public static final String FINE_VOIDED = "fine.voided";
