@@ -61,6 +61,14 @@ public class PlatePermit {
     @Column(name = "valid_to")
     private Instant validTo;
 
+    /** When the notice at the first threshold was claimed (or skipped on purpose); null until then. */
+    @Column(name = "expiry_soon_sent_at")
+    private Instant expirySoonSentAt;
+
+    /** When the notice at the second threshold was claimed (or skipped on purpose); null until then. */
+    @Column(name = "expiry_urgent_sent_at")
+    private Instant expiryUrgentSentAt;
+
     @Column(name = "created_by", nullable = false)
     private String createdBy;
 

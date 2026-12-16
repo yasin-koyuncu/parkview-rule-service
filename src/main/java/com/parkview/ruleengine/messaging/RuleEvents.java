@@ -23,6 +23,8 @@ public final class RuleEvents {
     public static final String VIOLATION_CREATED = "violation.created";
     public static final String VIOLATION_RESOLVED = "violation.resolved";
     public static final String VIOLATION_GRACE_ENDING = "violation.grace.ending";
+    /** A permit is about to run out (ADR 0035): on the same topic, which carries the events of the rule service. */
+    public static final String PERMIT_EXPIRING = "permit.expiring";
     public static final String FINE_ISSUED = "fine.issued";
     public static final String FINE_PAID = "fine.paid";
     public static final String FINE_VOIDED = "fine.voided";

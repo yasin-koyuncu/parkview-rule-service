@@ -289,4 +289,104 @@ class PlatePermitRepositoryTest {
 
         assertThat(repository.currentOf("SE", "ABC123", NOW)).extracting(PlatePermit::getSpotId).containsExactly(SPOT_A);
     }
+
+    // ---- the notice before a permit ends (ADR 0035) ----
+
+    private void registered(String plate) {
+        jdbc.update("insert into identity.user_plates (user_id, plate, country) values (?, ?, 'SE')", UUID.randomUUID(), plate);
+    }
+
+    private static final Instant WEEK = NOW.plusSeconds(7 * 24 * 3600);
+    private static final Instant DAY = NOW.plusSeconds(24 * 3600);
+
+    private List<String> dueSoon() {
+        return repository.findDueForSoonNotice(NOW, WEEK, PageRequest.of(0, 50)).stream().map(PlatePermit::getPlate).toList();
+    }
+
+    @Test
+    void theFirstNoticeIsDueForStartedPermitsThatEndWithinTheWindowOfPlatesADriverHasRegistered() {
+        registered("SOON01");
+        registered("SOON02");
+        registered("LATER1");
+        registered("ENDED1");
+        registered("FUTURE");
+        grant("SOON02", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), NOW.plusSeconds(5 * 24 * 3600));
+        grant("SOON01", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), NOW.plusSeconds(2 * 24 * 3600));
+        grant("LATER1", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), NOW.plusSeconds(9 * 24 * 3600));          // ends after the window
+        grant("ENDED1", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), NOW.minusSeconds(60));                    // already ended
+        grant("FUTURE", "resident", "z1", NOW.plusSeconds(3600), NOW.plusSeconds(3 * 24 * 3600));                              // not started
+        grant("NOBODY", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), NOW.plusSeconds(2 * 24 * 3600));          // plate nobody registered
+        grant("SOON01", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), null);                                     // no end: never due
+
+        assertThat(dueSoon()).containsExactly("SOON01", "SOON02");                                                           // soonest end first
+    }
+
+    @Test
+    void theSecondNoticeHasItsOwnWindowAndItsOwnClaim() {
+        registered("DAY001");
+        registered("WEEK01");
+        grant("DAY001", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), NOW.plusSeconds(3 * 3600));
+        grant("WEEK01", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), NOW.plusSeconds(3 * 24 * 3600));
+
+        assertThat(repository.findDueForUrgentNotice(NOW, DAY, PageRequest.of(0, 50))).extracting(PlatePermit::getPlate).containsExactly("DAY001");
+    }
+
+    @Test
+    void aNoticeIsClaimedOnceAndAClaimedPermitIsNotDueAgain() {
+        registered("ABC123");
+        PlatePermit permit = grant("ABC123", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), NOW.plusSeconds(2 * 24 * 3600));
+
+        assertThat(repository.claimSoonNotice(permit.getId(), NOW)).isEqualTo(1);
+        assertThat(repository.claimSoonNotice(permit.getId(), NOW)).isZero();                       // a second instance gets nothing
+        assertThat(dueSoon()).isEmpty();
+        assertThat(jdbc.queryForObject("select expiry_soon_sent_at from plate_permits where id = ?", java.sql.Timestamp.class, permit.getId())).isNotNull();
+        assertThat(jdbc.queryForObject("select expiry_urgent_sent_at from plate_permits where id = ?", java.sql.Timestamp.class, permit.getId())).isNull();
+    }
+
+    @Test
+    void theSecondClaimClosesTheFirstToo() {
+        registered("ABC123");
+        PlatePermit permit = grant("ABC123", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), NOW.plusSeconds(3 * 3600));
+
+        assertThat(repository.claimUrgentNotice(permit.getId(), NOW)).isEqualTo(1);
+        assertThat(repository.claimUrgentNotice(permit.getId(), NOW)).isZero();
+        assertThat(dueSoon()).isEmpty();
+        assertThat(repository.findDueForUrgentNotice(NOW, DAY, PageRequest.of(0, 50))).isEmpty();
+    }
+
+    @Test
+    void aPermitThatHasEndedCannotBeClaimed() {
+        registered("ABC123");
+        PlatePermit permit = grant("ABC123", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), NOW.plusSeconds(60));
+
+        assertThat(repository.claimSoonNotice(permit.getId(), NOW.plusSeconds(120))).isZero();
+        assertThat(repository.claimUrgentNotice(permit.getId(), NOW.plusSeconds(120))).isZero();
+    }
+
+    @Test
+    void anotherPermitOfTheSamePlateTypeAndPlaceThatOutlastsThisOneTakesOverFromIt() {
+        Instant end = NOW.plusSeconds(2 * 24 * 3600);
+        PlatePermit ending = grant("ABC123", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), end);
+
+        assertThat(repository.countTakingOver(ending.getId())).isZero();                                                       // nothing else yet
+
+        grant("ABC123", "RESIDENT", "z1", end.minusSeconds(3600), end.plus(java.time.Duration.ofDays(365)));                    // the renewal, granted ahead of time
+        assertThat(repository.countTakingOver(ending.getId())).isEqualTo(1);                                                    // the type compares without case
+    }
+
+    @Test
+    void aPermitForTheWholeSiteOrWithoutAnEndAlsoTakesOverButNotAPermitThatDoesNot() {
+        Instant end = NOW.plusSeconds(2 * 24 * 3600);
+        PlatePermit ending = grant("ABC123", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), end);
+
+        grant("ABC123", "disabled", "z1", NOW.minus(java.time.Duration.ofDays(30)), null);                                      // another type
+        grant("ABC123", "resident", "z2", NOW.minus(java.time.Duration.ofDays(30)), null);                                      // another zone
+        grant("XYZ789", "resident", "z1", NOW.minus(java.time.Duration.ofDays(30)), null);                                      // another plate
+        grant("ABC123", "resident", "z1", NOW.minus(java.time.Duration.ofDays(60)), end.minusSeconds(60));                      // ends before this one
+        grant("ABC123", "resident", "z1", end.plusSeconds(3600), end.plus(java.time.Duration.ofDays(365)));                     // starts only after this one ended
+        assertThat(repository.countTakingOver(ending.getId())).isZero();
+
+        grant("ABC123", "resident", null, NOW.minus(java.time.Duration.ofDays(30)), null);                                      // every site, no end
+        assertThat(repository.countTakingOver(ending.getId())).isEqualTo(1);
+    }
 }
