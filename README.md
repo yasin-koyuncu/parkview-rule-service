@@ -464,7 +464,9 @@ enriches a plate of a country and is never a condition for judging it (ADR 0025 
 
 `vehicle.detected` is an **observation** published by ingestion for every occupied spot (throttled to about one per
 spot and plate every 30 s), not only for spots the detector flagged; the plate may be null (such observations are
-ignored). `vehicleClass` is `car | motorcycle | bus | truck`, absent or null when unknown; other values are tolerated and
+ignored). Only ingestion's RTSP pipeline (a camera with a video stream) publishes it: a camera that only pushes sightings to
+`/cameras/ingest` gives parking sessions but nothing that reaches this service, and its sighting carries no vehicle polygon or
+spot, so a place whose cameras all push has no violations or fines (ADR 0041 decision 8, in parkview-e2e). `vehicleClass` is `car | motorcycle | bus | truck`, absent or null when unknown; other values are tolerated and
 treated as unknown. `viewId` (uuid, optional) is the camera view the frame was checked against; it selects which spots the
 vehicle is matched against (see flow step 2) and is absent for observations of a camera without views. `violationType` of `violation.created` and `fine.issued` is the upper-case enum name
 (`BOUNDARY_EXCEEDED | WRONG_PERMIT | OVERSTAY | NO_PARKING | WRONG_VEHICLE_TYPE`); `fine.issued.violationType` is the
