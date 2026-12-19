@@ -679,7 +679,7 @@ Business settings, Spring property `parkview.rule-engine.*` (set with `SPRING_AP
 | `touch-interval-seconds` | `10` | minimum time between `last_seen_at` writes per violation |
 | `spot-cache-ttl-minutes` | `5` | how long zone polygons are cached (per zone and view); `map.updated` evicts a zone at once |
 | `spot-cache-negative-ttl-seconds` | `15` | how long a zone or view WITHOUT spots is cached |
-| `rule-cache-ttl-seconds` | `60` | how long a zone's rules and master data (`zones`) are cached; operator edits take effect within this time |
+| `rule-cache-ttl-seconds` | `60` | how long a zone's rules and master data (`zones`) are cached; operator edits take effect within this time (`map.updated` evicts at once, and a load that was running during an eviction is not cached, as for the spots) |
 | `vehicle-lookup-enabled` | `true` | whether vehicle registry data may be fetched; off means every decision that needs it is "cannot judge" |
 
 Lookup client, Spring property `parkview.lookup.*` (env `LOOKUP_SERVICE_URL` sets `base-url`):

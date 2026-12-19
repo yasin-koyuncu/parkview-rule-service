@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 /**
@@ -47,6 +48,13 @@ public class RuleCacheService implements RuleSource {
     private final Map<String, Entry<ZoneInfo>> zones = new ConcurrentHashMap<>();
     private final Map<String, Entry<ZoneInfo>> sites = new ConcurrentHashMap<>();
     private final Map<String, Entry<Optional<String>>> siteOfZone = new ConcurrentHashMap<>();
+
+    /**
+     * Counts evictions, so that a load that was running while something was evicted is not cached: it may carry the rules from before
+     * the edit that the eviction announces (as {@link SpotCacheService} does). One counter for all maps: an eviction is rare and a
+     * load that is not cached only costs one more load.
+     */
+    private final AtomicLong evictions = new AtomicLong();
 
     /**
      * The rules that apply at a spot: the zone rules of its zone (none without a zone) and the site rules of its site, in no
@@ -117,6 +125,7 @@ public class RuleCacheService implements RuleSource {
      * a tariff publishes too.
      */
     public void evict(Place place) {
+        evictions.incrementAndGet();
         String siteId = place.siteId();
         String zoneId = place.zoneId();
         if (siteId != null) {
@@ -148,8 +157,11 @@ public class RuleCacheService implements RuleSource {
         Instant now = clock.instant();
         Entry<T> entry = cache.get(key);
         if (entry == null || entry.expiresAt().isBefore(now)) {
+            long evictionsBefore = evictions.get();
             entry = new Entry<>(loader.get(), now.plus(properties.ruleCacheTtl()));
-            cache.put(key, entry);
+            if (evictions.get() == evictionsBefore) {
+                cache.put(key, entry);
+            }
         }
         return entry.value();
     }
