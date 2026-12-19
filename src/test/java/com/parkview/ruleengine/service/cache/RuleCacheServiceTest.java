@@ -101,4 +101,73 @@ class RuleCacheServiceTest {
 
         verify(ruleDirectory, times(1)).enabledRulesOf(ZONE);
     }
+
+    @Test
+    void aRulesLoadThatWasRunningWhileTheSiteWasEvictedIsNotCached() {
+        ZoneRule stale = rule("stale");
+        ZoneRule fresh = rule("fresh");
+        Place place = Place.of("site-1", ZONE);
+        when(ruleDirectory.enabledRulesOf(ZONE)).thenAnswer(inv -> {
+            cache.evict(Place.of("site-1", null));    // map.updated arrives while the old rows are being read
+            return List.of(stale);
+        }).thenReturn(List.of(fresh));
+
+        assertThat(cache.rulesOf(place)).containsExactly(stale);
+        assertThat(cache.rulesOf(place)).as("the stale read was not kept, the next observation reloads").containsExactly(fresh);
+        assertThat(cache.rulesOf(place)).as("and the fresh read is kept").containsExactly(fresh);
+        verify(ruleDirectory, times(2)).enabledRulesOf(ZONE);
+    }
+
+    @Test
+    void aSiteRulesLoadThatWasRunningWhileTheSiteWasEvictedIsNotCached() {
+        ZoneRule stale = rule("stale");
+        ZoneRule fresh = rule("fresh");
+        Place place = Place.of("site-1", null);
+        when(ruleDirectory.enabledSiteRulesOf("site-1")).thenAnswer(inv -> {
+            cache.evict(place);
+            return List.of(stale);
+        }).thenReturn(List.of(fresh));
+
+        assertThat(cache.rulesOf(place)).containsExactly(stale);
+        assertThat(cache.rulesOf(place)).containsExactly(fresh);
+        verify(ruleDirectory, times(2)).enabledSiteRulesOf("site-1");
+    }
+
+    @Test
+    void theMasterDataOfAZoneAndOfASiteIsNotCachedFromALoadThatOverlappedAnEviction() {
+        ZoneInfo stale = ZoneInfo.unknown();
+        when(zoneDirectory.infoOf(ZONE)).thenAnswer(inv -> {
+            cache.evict(Place.of("site-1", ZONE));
+            return Optional.of(stale);
+        }).thenReturn(Optional.empty());
+        when(siteDirectory.infoOf("site-1")).thenAnswer(inv -> {
+            cache.evict(Place.of("site-1", null));
+            return Optional.of(ZoneInfo.unknownSite());
+        }).thenReturn(Optional.empty());
+
+        cache.zoneOf(ZONE);
+        cache.zoneOf(ZONE);
+        cache.siteOf("site-1");
+        cache.siteOf("site-1");
+
+        verify(zoneDirectory, times(2)).infoOf(ZONE);
+        verify(siteDirectory, times(2)).infoOf("site-1");
+    }
+
+    @Test
+    void anEvictionThatNothingOverlappedStillLetsTheNextLoadBeCached() {
+        when(ruleDirectory.enabledRulesOf(ZONE)).thenReturn(List.of(rule("one")));
+        Place place = Place.of("site-1", ZONE);
+
+        cache.rulesOf(place);
+        cache.evict(place);
+        cache.rulesOf(place);
+        cache.rulesOf(place);
+
+        verify(ruleDirectory, times(2)).enabledRulesOf(ZONE);
+    }
+
+    private static ZoneRule rule(String name) {
+        return new ZoneRule(UUID.randomUUID(), ZONE, name, 1, List.of(), null, Set.of(1), LocalTime.MIDNIGHT, LocalTime.of(23, 59), true, 30, false);
+    }
 }
