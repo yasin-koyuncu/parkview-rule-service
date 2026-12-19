@@ -49,7 +49,7 @@ class ParkingStatusEvaluatorTest {
         GenericRules generic = new GenericRules();
         var countries = new CountryRulesRegistry(List.of(new SwedishRules(), generic), generic);
         var properties = new RuleEngineProperties(0.85, 0.90, 0.5, 10, 30, 5, 5, 10,
-                java.util.Map.of(), 60000, 20, 15, 120, 60000, 10, 5, 15, 600, 6, 60, false, Duration.ofMinutes(15));
+                java.util.Map.of(), 60000, 20, 15, 120, 60000, 10, 5, 15, 600, 6, 60, false, Duration.ofMinutes(15), 90);
         evaluator = new ParkingStatusEvaluator(new RuleResolver(holidays, new EngineMetrics(new SimpleMeterRegistry())),
                 permits, vehicles, holidays, countries, properties);
         when(vehicles.lookup(anyString(), anyString())).thenReturn(Optional.empty());

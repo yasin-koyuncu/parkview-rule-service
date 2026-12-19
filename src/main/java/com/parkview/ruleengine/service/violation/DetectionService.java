@@ -98,7 +98,8 @@ public class DetectionService {
 
         Optional<BoundaryCheckResult> fit = boundaryService.check(vehicle, spots);
         if (fit.isEmpty()) {
-            violationResolver.resolveOthers(country, plate, place, null, null, ResolutionReason.LEFT);
+            // not at once: one miss in the middle of a stay is usually the camera or the matching, not the car leaving (review F12)
+            violationResolver.resolveUnconfirmed(country, plate, place, observedAt, ResolutionReason.LEFT);
             return;
         }
         ParkingSpot spot = fit.get().spot();

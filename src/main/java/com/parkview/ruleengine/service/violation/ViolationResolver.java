@@ -56,6 +56,25 @@ public class ViolationResolver {
         }
     }
 
+    /**
+     * The plate was observed at {@code place} but fits no spot there: its open violations are resolved only when no detection confirmed them for
+     * {@code miss-resolve-after-seconds}. A single miss (a person walking in front of the car, a polygon that is off for one frame, the two matchers
+     * disagreeing about a car between spots) must not close a violation: the next confirming observation would open a new one with a fresh grace
+     * period, and a car that is missed now and then is never fined (review F12). A violation left open costs nothing: a fine or a reminder needs a
+     * confirmation within {@code fine-freshness-seconds} anyway, and {@link #resolveStale} closes what nobody confirms. A violation that already has
+     * a fine is not touched, as in every resolve.
+     *
+     * @param observedAt when the vehicle was seen (event time), the end of the quiet period that is measured
+     */
+    public void resolveUnconfirmed(String country, String plate, Place place, Instant observedAt, ResolutionReason reason) {
+        Instant confirmedBefore = observedAt.minus(properties.missResolveAfter());
+        for (Violation open : activeOf(country, plate, place)) {
+            if (!open.getLastSeenAt().isAfter(confirmedBefore)) {
+                resolve(open, reason);
+            }
+        }
+    }
+
     /** Resolves open violations nobody has confirmed for {@code stale-minutes}. */
     public int resolveStale() {
         Instant now = clock.instant();
