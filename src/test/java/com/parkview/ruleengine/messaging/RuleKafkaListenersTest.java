@@ -19,6 +19,10 @@ import org.springframework.kafka.annotation.KafkaListener;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -120,13 +124,51 @@ class RuleKafkaListenersTest {
     @Test
     void theMapListenerHasAGroupOfItsOwnAndStartsAtTheEndOfTheTopic() throws Exception {
         KafkaListener maps = RuleKafkaListeners.class.getDeclaredMethod("onMapEvent", ConsumerRecord.class).getAnnotation(KafkaListener.class);
-        KafkaListener work = RuleKafkaListeners.class.getDeclaredMethod("onEvent", ConsumerRecord.class).getAnnotation(KafkaListener.class);
 
         assertThat(maps.groupId()).isEqualTo("#{@parkviewInstanceGroupId}");
         assertThat(maps.properties()).containsExactly("auto.offset.reset=latest");
         assertThat(maps.topics()).containsExactly("parkview.mapping");
-        assertThat(work.groupId()).as("the work shares the group of the application").isEmpty();
-        assertThat(work.topics()).containsExactlyInAnyOrder("parkview.vehicle", "parkview.session", "parkview.payment");
+    }
+
+    @Test
+    void everyTopicOfTheWorkHasItsOwnListenerInTheGroupOfTheApplication() throws Exception {
+        // one thread per topic: a record that is retried in place for minutes holds only its own topic (review F13)
+        Map<String, String> topicOfMethod = Map.of(
+                "onVehicleEvent", "parkview.vehicle", "onSessionEvent", "parkview.session", "onPaymentEvent", "parkview.payment");
+        for (var entry : topicOfMethod.entrySet()) {
+            KafkaListener listener = RuleKafkaListeners.class.getDeclaredMethod(entry.getKey(), ConsumerRecord.class).getAnnotation(KafkaListener.class);
+            assertThat(listener.topics()).as(entry.getKey()).containsExactly(entry.getValue());
+            assertThat(listener.groupId()).as("the work shares the group of the application").isEmpty();
+            assertThat(listener.idIsGroup()).as("the id names the container, it is not the group").isFalse();
+            assertThat(listener.id()).isNotBlank();
+            assertThat(listener.properties()).isEmpty();
+        }
+    }
+
+    @Test
+    void noTopicHasTwoListenersAndTheIdsAreDistinct() {
+        List<KafkaListener> all = Arrays.stream(RuleKafkaListeners.class.getDeclaredMethods())
+                .map(method -> method.getAnnotation(KafkaListener.class)).filter(Objects::nonNull).toList();
+        List<String> topics = all.stream().flatMap(listener -> Arrays.stream(listener.topics())).toList();
+
+        // two listeners of one group on one topic would split its partitions between them
+        assertThat(topics).containsExactlyInAnyOrder("parkview.vehicle", "parkview.session", "parkview.payment", "parkview.mapping");
+        assertThat(all.stream().map(KafkaListener::id).toList()).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void eachTopicListenerHandlesItsRecords() {
+        UUID fineId = UUID.randomUUID();
+
+        listeners.onVehicleEvent(record("parkview.vehicle", "vehicle.detected",
+                "{\"cameraId\":\"c\",\"zoneId\":\"z\",\"plate\":\"ABC123\",\"vehiclePolygon\":[[0,0],[0,1],[1,1]]}"));
+        listeners.onSessionEvent(record("parkview.session", "session.ended", "{\"plate\":\"abc 123\",\"zoneId\":\"z1\"}"));
+        listeners.onPaymentEvent(record("parkview.payment", "payment.completed.fine",
+                "{\"paymentId\":\"p-1\",\"referenceId\":\"" + fineId + "\",\"referenceType\":\"FINE\",\"amount\":10,\"currency\":\"SEK\",\"timestamp\":1}"));
+
+        verify(detection).process(any());
+        verify(violations).resolveEnded("SE", "ABC123", Place.of(null, "z1"), null);
+        verify(fines).markPaidOnline(fineId, "p-1", BigDecimal.TEN, "SEK");
     }
 
     @Test

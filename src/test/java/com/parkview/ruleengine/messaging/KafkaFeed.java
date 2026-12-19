@@ -38,10 +38,13 @@ public class KafkaFeed {
         ConsumerRecord<String, String> record = new ConsumerRecord<>(topic, 0, 0L, "key", json);
         record.headers().add("event-type", eventType.getBytes(StandardCharsets.UTF_8));
         record.headers().add("message-id", UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
-        if (RuleEvents.MAPPING_TOPIC.equals(topic)) {
-            listeners.onMapEvent(record);
-        } else {
-            listeners.onEvent(record);
+        // the listener that would receive the record from its topic
+        switch (topic) {
+            case RuleEvents.MAPPING_TOPIC -> listeners.onMapEvent(record);
+            case RuleEvents.VEHICLE_TOPIC -> listeners.onVehicleEvent(record);
+            case RuleEvents.SESSION_TOPIC -> listeners.onSessionEvent(record);
+            case RuleEvents.PAYMENT_TOPIC -> listeners.onPaymentEvent(record);
+            default -> listeners.onEvent(record);
         }
     }
 }

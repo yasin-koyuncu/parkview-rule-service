@@ -14,10 +14,15 @@ import org.springframework.stereotype.Component;
 /**
  * The four events this service consumes, read from Kafka (ADR 0021 of parkview-e2e); the handlers hold the business logic.
  *
- * <p>Two listeners, because the events have two kinds of reader:
+ * <p>The events have two kinds of reader:
  * <ul>
- *   <li>{@link #onEvent} is the work of the service: one consumer group (the application name), so each observation, session end and fine payment is handled by one
- *       instance. One listener over the three topics (a group has one listener per topic: two would split the partitions between them).</li>
+ *   <li>The work of the service: one consumer group (the application name), so each observation, session end and fine payment is handled by one
+ *       instance. <b>One listener per topic</b> ({@link #onVehicleEvent}, {@link #onSessionEvent}, {@link #onPaymentEvent}), each with its own
+ *       thread, because a record that fails is retried in place with back-off (about 140 s) and the thread is held meanwhile: with one thread
+ *       over the three topics a stuck payment stalled every observation of the instance and the other way round (review F13). A topic must
+ *       never have two listeners in the group: they would split its partitions between them. The handlers do not rely on one thread: several
+ *       instances and the jobs already run next to each other, and the database holds the invariants (one open violation per plate, spot and
+ *       type: {@code spot_violations_open_uq}; a fine is changed under a row lock).</li>
  *   <li>{@link #onMapEvent} is a cache eviction: it must happen in the memory of <b>every</b> instance, so each instance has a consumer group of its own
  *       ({@code parkviewInstanceGroupId}). It starts at the end of the topic ({@code auto.offset.reset=latest}): the cache of a
  *       new instance is empty, so the events from before it started do not matter, and a group that is new at every start would otherwise replay the whole retention.</li>
@@ -43,7 +48,23 @@ public class RuleKafkaListeners {
                 .on(RuleEvents.MAP_UPDATED, MapUpdatedEvent.class, (id, event) -> maps.onMapUpdated(event));
     }
 
-    @KafkaListener(topics = {RuleEvents.VEHICLE_TOPIC, RuleEvents.SESSION_TOPIC, RuleEvents.PAYMENT_TOPIC})
+    // idIsGroup = false: the id names the container (and its thread), the group stays the one of the application
+    @KafkaListener(id = "rule-vehicle", idIsGroup = false, topics = RuleEvents.VEHICLE_TOPIC)
+    void onVehicleEvent(ConsumerRecord<String, String> record) {
+        onEvent(record);
+    }
+
+    @KafkaListener(id = "rule-session", idIsGroup = false, topics = RuleEvents.SESSION_TOPIC)
+    void onSessionEvent(ConsumerRecord<String, String> record) {
+        onEvent(record);
+    }
+
+    @KafkaListener(id = "rule-payment", idIsGroup = false, topics = RuleEvents.PAYMENT_TOPIC)
+    void onPaymentEvent(ConsumerRecord<String, String> record) {
+        onEvent(record);
+    }
+
+    /** The event type picks the handler, whichever topic the record came from. */
     void onEvent(ConsumerRecord<String, String> record) {
         work.dispatch(record);
     }
