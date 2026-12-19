@@ -13,7 +13,10 @@ import com.parkview.ruleengine.repository.PublicFineLookupRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -27,6 +30,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -42,7 +46,9 @@ class PublicFineServiceTest {
     private final FineEvidenceService evidence = mock(FineEvidenceService.class);
     private final PublicFineLookupRepository lookups = mock(PublicFineLookupRepository.class);
     private final PublicLookupProperties properties = new PublicLookupProperties(5, Duration.ofMinutes(15), Duration.ofDays(30), "", false, "0 35 3 * * *", 1000);
-    private final PublicFineService service = new PublicFineService(fines, evidence, lookups, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+    private final PublicFineService service = new PublicFineService(fines, evidence, lookups, properties,
+            new TransactionTemplate(transactionManager), Clock.fixed(NOW, ZoneOffset.UTC));
 
     private Fine fine;
 
@@ -189,7 +195,8 @@ class PublicFineServiceTest {
     @Test
     void theAddressHashChangesWithTheKeyAndIsNotThePlainHash() {
         PublicLookupProperties salted = new PublicLookupProperties(5, Duration.ofMinutes(15), Duration.ofDays(30), "secret", false, "0 35 3 * * *", 1000);
-        PublicFineService withKey = new PublicFineService(fines, evidence, lookups, salted, Clock.fixed(NOW, ZoneOffset.UTC));
+        PublicFineService withKey = new PublicFineService(fines, evidence, lookups, salted, new TransactionTemplate(transactionManager),
+                Clock.fixed(NOW, ZoneOffset.UTC));
 
         service.lookup(FINE_ID, "SE", "ABC123", "203.0.113.7");
         withKey.lookup(FINE_ID, "SE", "ABC123", "203.0.113.7");
@@ -197,5 +204,44 @@ class PublicFineServiceTest {
         ArgumentCaptor<PublicFineLookup> captor = ArgumentCaptor.forClass(PublicFineLookup.class);
         verify(lookups, org.mockito.Mockito.times(2)).save(captor.capture());
         assertThat(captor.getAllValues().get(0).getClientHash()).isNotEqualTo(captor.getAllValues().get(1).getClientHash());
+    }
+
+    @Test
+    void theLockOfTheFineNumberIsTakenBeforeTheWrongPlatesAreCounted() {
+        service.lookup(FINE_ID, "SE", "ABC123", null);
+
+        InOrder order = inOrder(lookups);
+        order.verify(lookups).lockXact("rule.public-fine-lookup:" + FINE_ID);
+        order.verify(lookups).failuresSince(any(), any());
+        order.verify(lookups).save(any());
+    }
+
+    @Test
+    void theDecisionIsCommittedBeforeTheAnswerIsThrownSoTheRowSurvivesIt() {
+        assertThatThrownBy(() -> service.lookup(FINE_ID, "SE", "WRONG1", null)).isInstanceOf(ResourceNotFoundException.class);
+
+        verify(lookups).save(any());
+        verify(transactionManager).commit(any());
+        verify(transactionManager, never()).rollback(any());
+    }
+
+    @Test
+    void aLockedNumberAlsoCommitsItsRowBeforeThe429() {
+        when(lookups.failuresSince(any(), any())).thenReturn(List.of(NOW.minusSeconds(60), NOW.minusSeconds(50), NOW.minusSeconds(40),
+                NOW.minusSeconds(30), NOW.minusSeconds(20)));
+
+        assertThatThrownBy(() -> service.lookup(FINE_ID, "SE", "ABC123", null)).isInstanceOf(TooManyRequestsException.class);
+
+        verify(lookups).save(any());
+        verify(transactionManager).commit(any());
+    }
+
+    @Test
+    void theFineIsExplainedAfterTheDecisionHasCommitted() {
+        service.lookup(FINE_ID, "SE", "ABC123", null);
+
+        InOrder order = inOrder(transactionManager, evidence);
+        order.verify(transactionManager).commit(any());
+        order.verify(evidence).explain(fine);
     }
 }
