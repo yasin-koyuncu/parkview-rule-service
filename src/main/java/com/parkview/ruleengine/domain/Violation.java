@@ -12,13 +12,17 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import com.parkview.platform.security.Plates;
 import com.parkview.ruleengine.domain.type.ResolutionReason;
 import com.parkview.ruleengine.domain.type.ViolationType;
+import com.parkview.ruleengine.domain.value.AppliedRule;
 /**
  * An open or closed breach of a parking rule by one plate in one spot. At most one <em>open</em>
  * violation exists per plate (with its country), spot and type (partial unique index {@code spot_violations_open_uq}): the same plate
@@ -98,6 +102,14 @@ public class Violation {
     private String ruleSummary;
 
     /**
+     * The rules that decided this violation, as data and as they were when it was opened (review F17); an empty list when no rule decided it
+     * (the spot type, the zone, the spot's own limit), null for rows opened before this was recorded. A copy: editing a rule later changes nothing here.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "applied_rules", updatable = false, columnDefinition = "jsonb")
+    private List<AppliedRule> appliedRules;
+
+    /**
      * Set by the fine sweep when the fine could not be issued (site without currency, no amount configured): the violation is not
      * a candidate of the sweep before this time. Null when never deferred; needs no cleanup once the violation is fined or resolved.
      */
@@ -143,6 +155,15 @@ public class Violation {
      */
     public static Violation open(UUID spotId, String siteId, String zoneId, String plate, String country, UUID userId,
                                  ViolationType type, Instant detectedAt, Instant graceUntil, String ruleSummary, UUID sessionId) {
+        return open(spotId, siteId, zoneId, plate, country, userId, type, detectedAt, graceUntil, ruleSummary, null, sessionId);
+    }
+
+    /**
+     * The form that also records the rules that decided the violation as data ({@code null}: not recorded).
+     */
+    public static Violation open(UUID spotId, String siteId, String zoneId, String plate, String country, UUID userId,
+                                 ViolationType type, Instant detectedAt, Instant graceUntil, String ruleSummary, List<AppliedRule> appliedRules,
+                                 UUID sessionId) {
         if (siteId == null) {
             throw new IllegalArgumentException("A violation belongs to a site");
         }
@@ -151,6 +172,7 @@ public class Violation {
         }
         Violation v = new Violation();
         v.ruleSummary = ruleSummary;
+        v.appliedRules = appliedRules == null ? null : List.copyOf(appliedRules);
         v.sessionId = sessionId;
         v.spotId = spotId;
         v.siteId = siteId;

@@ -7,6 +7,7 @@ import com.parkview.ruleengine.config.RuleEngineProperties;
 import com.parkview.ruleengine.country.CountryRulesRegistry;
 import com.parkview.ruleengine.domain.Violation;
 import com.parkview.ruleengine.domain.type.ViolationType;
+import com.parkview.ruleengine.domain.value.AppliedRule;
 import com.parkview.ruleengine.domain.value.ParkingSpot;
 import com.parkview.ruleengine.engine.EngineMetrics;
 import com.parkview.ruleengine.repository.ViolationRepository;
@@ -71,8 +72,17 @@ public class ViolationOpener {
      */
     public void confirm(ParkingSpot spot, ViolationType type, String country, String plate, String cameraId, String ruleSummary,
                         Instant observedAt) {
+        confirm(spot, type, country, plate, cameraId, ruleSummary, null, observedAt);
+    }
+
+    /**
+     * Same, also remembering the rules that decided it as data ({@code appliedRules}, review F17: empty when no rule decided it, {@code null}
+     * when not known); like the text, they are kept only when a new violation is opened.
+     */
+    public void confirm(ParkingSpot spot, ViolationType type, String country, String plate, String cameraId, String ruleSummary,
+                        List<AppliedRule> appliedRules, Instant observedAt) {
         try {
-            tx.executeWithoutResult(status -> confirmOrOpen(spot, type, country, plate, cameraId, ruleSummary, observedAt));
+            tx.executeWithoutResult(status -> confirmOrOpen(spot, type, country, plate, cameraId, ruleSummary, appliedRules, observedAt));
         } catch (DataIntegrityViolationException e) {
             if (violations.findActive(country, plate, spot.id(), type).isEmpty()) {
                 throw e;
@@ -82,7 +92,7 @@ public class ViolationOpener {
     }
 
     private void confirmOrOpen(ParkingSpot spot, ViolationType type, String country, String plate, String cameraId, String ruleSummary,
-                               Instant observedAt) {
+                               List<AppliedRule> appliedRules, Instant observedAt) {
         var active = violations.findActive(country, plate, spot.id(), type);
         if (active.isPresent()) {
             touchIfDue(active.get(), observedAt);
@@ -107,7 +117,7 @@ public class ViolationOpener {
         if (!countryAllowsAnotherFine(spot, type, country, plate, observedAt)) {
             return;
         }
-        open(spot, type, country, plate, cameraId, ruleSummary, observedAt);
+        open(spot, type, country, plate, cameraId, ruleSummary, appliedRules, observedAt);
     }
 
     /**
@@ -135,13 +145,14 @@ public class ViolationOpener {
         }
     }
 
-    private void open(ParkingSpot spot, ViolationType type, String country, String plate, String cameraId, String ruleSummary, Instant now) {
+    private void open(ParkingSpot spot, ViolationType type, String country, String plate, String cameraId, String ruleSummary,
+                      List<AppliedRule> appliedRules, Instant now) {
         UUID owner = plateOwners.ownerOf(country, plate).orElse(null);
         // the session active at the place now: session-service links the violation to it by this id and nothing else
         UUID sessionId = sessions.idOfActiveSession(country, plate, spot.place()).orElse(null);
         int graceMinutes = properties.graceMinutesFor(spot, type);
         Violation violation = violations.saveAndFlush(Violation.open(spot.id(), spot.siteId(), spot.zoneId(), plate, country, owner, type,
-                now, now.plus(Duration.ofMinutes(graceMinutes)), ruleSummary, sessionId));
+                now, now.plus(Duration.ofMinutes(graceMinutes)), ruleSummary, appliedRules, sessionId));
 
         events.created(violation, spot, cameraId, graceMinutes, now);
         metrics.violationCreated(type);

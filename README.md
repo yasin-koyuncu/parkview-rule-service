@@ -393,6 +393,13 @@ HTTP statuses are not affected and stay English.
 It holds `plate, country, zoneId, zoneAddress, spotId, spotNumber, violationType, violationId, ruleSummary, graceMinutes, violationDetectedAt, graceExpiredAt, issuedAt, detectionIds, imagePaths,
 minConfidence, decisionBasis` (`automatic`). `ruleSummary` is plain text built when the violation was opened from the rule that decided it ("Parking is not allowed while this applies:
 zone rule "Weekday" (Mon-Fri 08:00-18:00)."), stored with the violation (`spot_violations.rule_summary`) and copied into the evidence, so editing the zone rules later changes nothing.
+**`appliedRules`** (changeset `004-applied-rules`, review F17) is the same decision as data: the rule or rules that decided it, as they were when the violation was opened
+(`ruleId` = the id the rule has in mapping-service, `role` = `no_parking`, `permit` or `max_minutes`, `scope` = `zone` or `site`, `zoneId`, `label`, `priority`, `vehicleTypes`, `permitRequired`,
+`weekdays`, `startTime`, `endTime`, `appliesHolidays`, `maxMinutes`, `noParking`). It is a copy stored with the violation (`spot_violations.applied_rules`) and in the evidence
+(`fine_evidence.applied_rules`), so a disputed fine can be traced to its rule with the rule history of the site in mapping-service (`GET /api/v1/sites/{siteId}/rule-changes`, who changed it and when), even
+if the rule was changed or deleted since. It is `[]` when no rule decided it (the spot type, the zone not allowing parking, an electric-vehicle spot, the stay limit of the spot or of the zone, the lines of
+the spot) and `null` for violations and evidence from before the changeset. It is in the operator's evidence (`GET /api/v1/fines/{id}/evidence`) only: the driver's explanation and the public fine page
+never carry a rule id.
 `imagePaths` / `detectionIds` / `minConfidence` come from the newest (at most 10) non-rejected detections of the plate (of its country, `DetectionDirectory.involvedIn(country, plate, ...)`) in the zone from 5 minutes before the violation until the fine
 (`detections`, read model `DetectionView`, ADR 0001); they are empty / null when there are none. Nothing updates or deletes evidence: the entity is `@Immutable`, the repository only
 has `save` and `findById`, and a trigger (`fine_evidence_immutable`) rejects every UPDATE and DELETE in the database (TRUNCATE is deliberately not covered). Fines issued before this

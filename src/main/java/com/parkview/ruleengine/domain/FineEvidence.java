@@ -4,6 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import com.parkview.ruleengine.domain.value.AppliedRule;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -73,6 +74,14 @@ public class FineEvidence {
     @Column(name = "rule_summary", nullable = false)
     private String ruleSummary;
 
+    /**
+     * The rules that decided the violation, as data and as they were when it was opened (review F17), frozen with the fine. Empty when no
+     * rule decided it; null for evidence recorded before this existed.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "applied_rules", columnDefinition = "jsonb")
+    private List<AppliedRule> appliedRules;
+
     @Column(name = "grace_minutes", nullable = false)
     private int graceMinutes;
 
@@ -107,6 +116,13 @@ public class FineEvidence {
     /** The evidence of {@code fine}, built from the violation it was issued for and the snapshots of the detections involved. */
     public static FineEvidence of(Fine fine, Violation violation, String zoneAddress, String siteAddress, String spotNumber,
                                   String ruleSummary, List<String> detectionIds, List<String> imagePaths, BigDecimal minConfidence) {
+        return of(fine, violation, zoneAddress, siteAddress, spotNumber, ruleSummary, violation.getAppliedRules(), detectionIds, imagePaths, minConfidence);
+    }
+
+    /** The same, with the rules that decided the violation given explicitly ({@code null}: not recorded). */
+    public static FineEvidence of(Fine fine, Violation violation, String zoneAddress, String siteAddress, String spotNumber,
+                                  String ruleSummary, List<AppliedRule> appliedRules, List<String> detectionIds, List<String> imagePaths,
+                                  BigDecimal minConfidence) {
         FineEvidence evidence = new FineEvidence();
         evidence.fineId = fine.getId();
         evidence.plate = fine.getPlate();
@@ -120,6 +136,7 @@ public class FineEvidence {
         evidence.violationType = violation.getViolationType().name();
         evidence.violationId = violation.getId();
         evidence.ruleSummary = ruleSummary;
+        evidence.appliedRules = appliedRules == null ? null : List.copyOf(appliedRules);
         evidence.graceMinutes = (int) Duration.between(violation.getDetectedAt(), violation.getGraceUntil()).toMinutes();
         evidence.violationDetectedAt = violation.getDetectedAt();
         evidence.graceExpiredAt = violation.getGraceUntil();

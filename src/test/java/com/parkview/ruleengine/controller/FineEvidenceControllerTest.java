@@ -56,6 +56,7 @@ class FineEvidenceControllerTest {
     private static final Instant ISSUED = Instant.parse("2026-10-09T10:00:00Z");
     private static final UUID FINE_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
     private static final UUID DETECTION_ID = UUID.fromString("aaaaaaaa-2222-3333-4444-555555555555");
+    private static final UUID RULE_ID = UUID.fromString("bbbbbbbb-2222-3333-4444-555555555555");
 
     @Autowired
     MockMvc mvc;
@@ -72,8 +73,10 @@ class FineEvidenceControllerTest {
     void setUp() {
         org.mockito.Mockito.when(zoneDirectory.siteOf(org.mockito.ArgumentMatchers.anyString()))
                 .thenAnswer(inv -> java.util.Optional.of(inv.getArgument(0)));
-        Violation violation = Violation.open(UUID.randomUUID(), "z1", "z1", "ABC123", null, ViolationType.OVERSTAY, DETECTED,
-                DETECTED.plus(Duration.ofMinutes(5)), "The stay limit is 60 minutes (the limit of the zone) and the parking session had lasted longer.");
+        Violation violation = Violation.open(UUID.randomUUID(), "z1", "z1", "ABC123", "SE", null, ViolationType.OVERSTAY, DETECTED,
+                DETECTED.plus(Duration.ofMinutes(5)), "The stay limit is 60 minutes (the limit of the zone) and the parking session had lasted longer.",
+                List.of(new com.parkview.ruleengine.domain.value.AppliedRule(RULE_ID, "max_minutes", "zone", "z1", "Weekday limit", 20, List.of("car"), null,
+                        List.of(1, 2, 3, 4, 5), "08:00", "18:00", false, 60, false)), null);
         ReflectionTestUtils.setField(violation, "id", UUID.randomUUID());
         fine = Fine.issue(violation, new BigDecimal("450"), "SEK", null, ISSUED);
         ReflectionTestUtils.setField(fine, "id", FINE_ID);
@@ -123,7 +126,15 @@ class FineEvidenceControllerTest {
                 .andExpect(jsonPath("$.detectionIds[0]").value(DETECTION_ID.toString()))
                 .andExpect(jsonPath("$.imagePaths[0]").value("snapshots/cam-1/a.jpg"))
                 .andExpect(jsonPath("$.country").value("SE"))
-                .andExpect(jsonPath("$.length()").value(20));
+                .andExpect(jsonPath("$.appliedRules.length()").value(1))
+                .andExpect(jsonPath("$.appliedRules[0].ruleId").value(RULE_ID.toString()))
+                .andExpect(jsonPath("$.appliedRules[0].role").value("max_minutes"))
+                .andExpect(jsonPath("$.appliedRules[0].scope").value("zone"))
+                .andExpect(jsonPath("$.appliedRules[0].label").value("Weekday limit"))
+                .andExpect(jsonPath("$.appliedRules[0].weekdays[2]").value(3))
+                .andExpect(jsonPath("$.appliedRules[0].startTime").value("08:00"))
+                .andExpect(jsonPath("$.appliedRules[0].maxMinutes").value(60))
+                .andExpect(jsonPath("$.length()").value(21));
     }
 
     @Test
@@ -194,6 +205,7 @@ class FineEvidenceControllerTest {
                 .andExpect(jsonPath("$.detectionIds").doesNotExist())
                 .andExpect(jsonPath("$.plate").doesNotExist())
                 .andExpect(jsonPath("$.minConfidence").doesNotExist())
+                .andExpect(jsonPath("$.appliedRules").doesNotExist())      // rule ids are for staff, not for the driver
                 .andExpect(jsonPath("$.length()").value(14));
     }
 

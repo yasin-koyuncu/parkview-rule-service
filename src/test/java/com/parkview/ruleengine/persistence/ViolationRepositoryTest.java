@@ -94,6 +94,23 @@ class ViolationRepositoryTest {
     }
 
     @Test
+    void theRulesThatDecidedAViolationAreKeptAsDataAndNoneKnownStaysNull() {
+        var rule = new com.parkview.ruleengine.domain.value.AppliedRule(UUID.randomUUID(), "max_minutes", "zone", "z1", "Limit", 100, List.of(), null,
+                List.of(1, 2, 3, 4, 5, 6, 7), "00:00", "23:59", true, 60, false);
+        Instant now = Instant.parse("2026-10-09T09:45:00Z");
+        Violation withRules = violations.saveAndFlush(Violation.open(UUID.randomUUID(), "z1", "z1", "RULE11", "SE", null, ViolationType.OVERSTAY, now,
+                now.plusSeconds(300), "text", List.of(rule), null));
+        Violation withNone = violations.saveAndFlush(Violation.open(UUID.randomUUID(), "z1", "z1", "RULE22", "SE", null, ViolationType.NO_PARKING, now,
+                now.plusSeconds(300), "text", List.of(), null));
+        Violation unknown = open("RULE33", UUID.randomUUID(), ViolationType.NO_PARKING, now, now.plusSeconds(300));
+
+        assertThat(violations.findById(withRules.getId()).orElseThrow().getAppliedRules()).containsExactly(rule);
+        assertThat(violations.findById(withNone.getId()).orElseThrow().getAppliedRules()).isEmpty();
+        assertThat(violations.findById(unknown.getId()).orElseThrow().getAppliedRules()).isNull();
+        assertThat(jdbc.queryForObject("select applied_rules::text from spot_violations where id = ?", String.class, withNone.getId())).isEqualTo("[]");
+    }
+
+    @Test
     void oneFineBelongsToOneViolationAndFineIdAndIssuedAtComeTogether() {
         Violation first = due("PAIR11");
         Violation second = due("PAIR22");

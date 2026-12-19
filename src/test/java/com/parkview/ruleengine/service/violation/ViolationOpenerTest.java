@@ -82,6 +82,24 @@ class ViolationOpenerTest {
     }
 
     @Test
+    void aNewViolationKeepsTheTextAndTheRulesThatDecidedIt() {
+        ParkingSpot spot = TestFixtures.spot("permit", "resident", 0, 45);
+        when(owners.ownerOf("SE", PLATE)).thenReturn(Optional.empty());
+        when(violations.findActive("SE", PLATE, spot.id(), ViolationType.WRONG_PERMIT)).thenReturn(Optional.empty());
+        var rule = new com.parkview.ruleengine.domain.value.AppliedRule(UUID.randomUUID(), "permit", "zone", ZONE, "Residents", 100, List.of(), "resident",
+                List.of(1, 2, 3, 4, 5), "08:00", "18:00", true, null, false);
+
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1", "text", List.of(rule), NOW);
+        opener.confirm(spot, ViolationType.WRONG_PERMIT, "SE", PLATE, "cam-1");      // the old form: not recorded
+
+        ArgumentCaptor<Violation> saved = ArgumentCaptor.forClass(Violation.class);
+        verify(violations, org.mockito.Mockito.times(2)).saveAndFlush(saved.capture());
+        assertThat(saved.getAllValues().get(0).getRuleSummary()).isEqualTo("text");
+        assertThat(saved.getAllValues().get(0).getAppliedRules()).containsExactly(rule);
+        assertThat(saved.getAllValues().get(1).getAppliedRules()).isNull();
+    }
+
+    @Test
     void opensAViolationWithTheSpotsGraceAndPublishesCreated() {
         ParkingSpot spot = TestFixtures.spot("permit", "resident", 0, 45);
         UUID owner = UUID.randomUUID();
