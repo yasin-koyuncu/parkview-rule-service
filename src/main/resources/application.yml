@@ -98,6 +98,8 @@ parkview:
     session-limit-notice-minutes: 15
     session-limit-sweep-ms: 60000
     touch-interval-seconds: 10
+    # an observation that fits no spot resolves the plate's open violations only when none was confirmed for this long (review F12)
+    miss-resolve-after-seconds: 90
     spot-cache-ttl-minutes: 5
     spot-cache-negative-ttl-seconds: 15
     observation-max-age-seconds: 600

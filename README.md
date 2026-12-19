@@ -59,8 +59,10 @@ Flow for one observation (`DetectionService`):
    violation of the old spot is closed, see `map.updated`, and the new spot has a new id, so the fine itself is what remembers the stay; a voided
    fine counts too). Every other open violation of the plate in the zone (another type on
    the same spot, or another spot) is resolved as `CORRECTED`.
-5. No violation: the plate's open violations in the zone are resolved as `CORRECTED`; the vehicle is in no spot:
-   resolved as `LEFT`.
+5. No violation: the plate's open violations in the zone are resolved as `CORRECTED`. The vehicle is in no spot: its open violations are
+   resolved as `LEFT` only when none was confirmed for `miss-resolve-after-seconds` (default 90, three observations); a single miss in the middle of a
+   stay changes nothing, since the next confirming observation would otherwise open a new violation with a fresh grace period (review F12). Leaving
+   one open costs nothing: a fine or a reminder needs a confirmation within `fine-freshness-seconds`, and the stale sweep closes the rest.
 
 Jobs (safe on several instances):
 
@@ -687,6 +689,7 @@ Business settings, Spring property `parkview.rule-engine.*` (set with `SPRING_AP
 | `observation-max-age-seconds` | `600` | an observation older than this (event time) is dropped |
 | `refine-block-hours` | `6` | a plate fined for a reason in a zone gets no new violation of that reason there within this time, whatever happens to the spot; `0` turns it off. Product decision: a car that comes back within the window and offends again is not fined again |
 | `touch-interval-seconds` | `10` | minimum time between `last_seen_at` writes per violation |
+| `miss-resolve-after-seconds` | `90` | an observation that fits no spot resolves the plate's open violations as `LEFT` only when none was confirmed for this long; `0` = at once (the behaviour before review F12) |
 | `spot-cache-ttl-minutes` | `5` | how long zone polygons are cached (per zone and view); `map.updated` evicts a zone at once |
 | `spot-cache-negative-ttl-seconds` | `15` | how long a zone or view WITHOUT spots is cached |
 | `rule-cache-ttl-seconds` | `60` | how long a zone's rules and master data (`zones`) are cached; operator edits take effect within this time (`map.updated` evicts at once, and a load that was running during an eviction is not cached, as for the spots) |

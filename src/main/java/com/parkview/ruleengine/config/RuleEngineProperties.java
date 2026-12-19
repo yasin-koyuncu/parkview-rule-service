@@ -50,6 +50,8 @@ import java.util.Optional;
  * @param vehicleLookupEnabled        whether vehicle registry data may be fetched when a decision needs it
  * @param finingRetryDelay            how long the fine sweep leaves a violation alone after its fine could not be issued (site without a valid
  *                                    currency, no fine amount configured); must be positive. The configuration error is logged once per delay
+ * @param missResolveAfterSeconds     an observation that fits no spot resolves the plate's open violations as LEFT only when no detection has
+ *                                    confirmed them for this long; one transient miss in the middle of a stay changes nothing (review F12). 0 = at once
  */
 @Validated
 @ConfigurationProperties("parkview.rule-engine")
@@ -75,7 +77,8 @@ public record RuleEngineProperties(
         @DefaultValue("6") @PositiveOrZero int refineBlockHours,
         @DefaultValue("60") @Min(1) int ruleCacheTtlSeconds,
         @DefaultValue("true") boolean vehicleLookupEnabled,
-        @DefaultValue("PT15M") Duration finingRetryDelay
+        @DefaultValue("PT15M") Duration finingRetryDelay,
+        @DefaultValue("90") @PositiveOrZero int missResolveAfterSeconds
 ) {
 
     /** The fine amounts of SEK when nothing is configured for it. */
@@ -160,6 +163,10 @@ public record RuleEngineProperties(
 
     public Duration refineBlock() {
         return Duration.ofHours(refineBlockHours);
+    }
+
+    public Duration missResolveAfter() {
+        return Duration.ofSeconds(missResolveAfterSeconds);
     }
 
     public Duration touchInterval() {

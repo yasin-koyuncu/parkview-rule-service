@@ -3,6 +3,7 @@ package com.parkview.ruleengine.service.violation;
 import com.parkview.platform.domain.Place;
 import com.parkview.ruleengine.client.SiteDirectory;
 import com.parkview.ruleengine.client.ZoneDirectory;
+import com.parkview.ruleengine.config.RuleEngineProperties;
 import com.parkview.ruleengine.messaging.RuleEvents;
 import com.parkview.ruleengine.domain.Violation;
 import com.parkview.ruleengine.domain.type.ResolutionReason;
@@ -103,6 +104,66 @@ class ViolationResolverTest {
         resolver.resolveOthers("SE", PLATE, Place.of(ZONE, ZONE), null, null, ResolutionReason.LEFT);
 
         verify(violations).resolveIfActive(a.getId(), ResolutionReason.LEFT, NOW);
+    }
+
+    private Violation lastSeen(Instant at) {
+        Violation v = violationAt(UUID.randomUUID(), ViolationType.WRONG_PERMIT);
+        ReflectionTestUtils.setField(v, "lastSeenAt", at);
+        return v;
+    }
+
+    @Test
+    void aMissResolvesAViolationNobodyConfirmedForTheQuietPeriod() {
+        Violation quiet = lastSeen(NOW.minusSeconds(120));
+        Violation exactlyAtTheLimit = lastSeen(NOW.minusSeconds(90));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE)).thenReturn(List.of(quiet, exactlyAtTheLimit));
+        when(violations.resolveIfActive(any(), any(), any())).thenReturn(1);
+
+        resolver.resolveUnconfirmed("SE", PLATE, Place.of(ZONE, ZONE), NOW, ResolutionReason.LEFT);
+
+        verify(violations).resolveIfActive(quiet.getId(), ResolutionReason.LEFT, NOW);
+        verify(violations).resolveIfActive(exactlyAtTheLimit.getId(), ResolutionReason.LEFT, NOW);
+    }
+
+    @Test
+    void aSingleMissInTheMiddleOfAStayResolvesNothing() {
+        Violation justConfirmed = lastSeen(NOW.minusSeconds(30));
+        Violation confirmedAtTheSameMoment = lastSeen(NOW);
+        Violation justInsideTheLimit = lastSeen(NOW.minusSeconds(89));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE))
+                .thenReturn(List.of(justConfirmed, confirmedAtTheSameMoment, justInsideTheLimit));
+
+        resolver.resolveUnconfirmed("SE", PLATE, Place.of(ZONE, ZONE), NOW, ResolutionReason.LEFT);
+
+        verify(violations, never()).resolveIfActive(any(), any(), any());
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void theQuietPeriodIsMeasuredFromTheTimeOfTheObservationNotFromTheClock() {
+        // a late observation (a backlog): the violation was confirmed 60 s before the observation, so it is not quiet yet even though the clock is far ahead
+        Instant observedAt = NOW.minusSeconds(600);
+        Violation confirmed = lastSeen(observedAt.minusSeconds(60));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE)).thenReturn(List.of(confirmed));
+
+        resolver.resolveUnconfirmed("SE", PLATE, Place.of(ZONE, ZONE), observedAt, ResolutionReason.LEFT);
+
+        verify(violations, never()).resolveIfActive(any(), any(), any());
+    }
+
+    @Test
+    void aQuietPeriodOfZeroResolvesAtOnceAsBeforeReviewF12() {
+        RuleEngineProperties atOnce = new RuleEngineProperties(0.85, 0.90, 0.5, 10, 30, 5, 5, 10,
+                java.util.Map.of(), 60000, 20, 15, 120, 60000, 10, 5, 15, 600, 6, 60, true, Duration.ofMinutes(15), 0);
+        ViolationResolver immediate = new ViolationResolver(violations, zones, new ViolationEvents(events, zones, sites), atOnce,
+                Clock.fixed(NOW, ZoneOffset.UTC), TestTransactions.template());
+        Violation justConfirmed = lastSeen(NOW.minusSeconds(5));
+        when(violations.findActiveByPlateAndSiteAndZone("SE", PLATE, ZONE, ZONE)).thenReturn(List.of(justConfirmed));
+        when(violations.resolveIfActive(any(), any(), any())).thenReturn(1);
+
+        immediate.resolveUnconfirmed("SE", PLATE, Place.of(ZONE, ZONE), NOW, ResolutionReason.LEFT);
+
+        verify(violations).resolveIfActive(justConfirmed.getId(), ResolutionReason.LEFT, NOW);
     }
 
     @Test

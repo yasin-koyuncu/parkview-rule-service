@@ -138,8 +138,9 @@ class DetectionServiceTest {
 
         service.process(eventOfCountry("NO", PLATE));
 
-        verify(resolver).resolveOthers("NO", PLATE, PLACE, null, null, ResolutionReason.LEFT);
-        verify(resolver, never()).resolveOthers(eq("SE"), anyString(), any(), any(), any(), any());
+        verify(resolver).resolveUnconfirmed(eq("NO"), eq(PLATE), eq(PLACE), any(Instant.class), eq(ResolutionReason.LEFT));
+        verify(resolver, never()).resolveUnconfirmed(eq("SE"), anyString(), any(), any(), any());
+        verify(resolver, never()).resolveOthers(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -212,7 +213,8 @@ class DetectionServiceTest {
 
         service.process(event(PLATE, SQUARE, null));
 
-        verify(resolver).resolveOthers("SE", PLATE, PLACE, null, null, ResolutionReason.LEFT);
+        verify(resolver).resolveUnconfirmed(eq("SE"), eq(PLATE), eq(PLACE), any(Instant.class), eq(ResolutionReason.LEFT));
+        verify(resolver, never()).resolveOthers(any(), any(), any(), any(), any(), any());
         verifyNoInteractions(evaluator);
     }
 

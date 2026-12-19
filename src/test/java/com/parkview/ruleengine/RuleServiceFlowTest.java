@@ -275,16 +275,41 @@ class RuleServiceFlowTest {
     }
 
     @Test
-    void movingAwayResolvesTheViolationAsLeft() {
+    void movingAwayResolvesTheViolationAsLeftOnceNobodyConfirmedItForAWhile() {
         String zone = newZone("no_parking", null);
         String plate = newPlate();
 
         detect(zone, plate, VEHICLE_IN_SPOT);
         assertThat(awaitEvent("violation.created", plate).get("violationType").asText()).isEqualTo("NO_PARKING");
+        // last confirmed longer ago than miss-resolve-after-seconds (90), younger than the stale window (15 minutes)
+        jdbc.update("update spot_violations set last_seen_at = now() - interval '5 minutes' where plate = ?", plate);
 
         detect(zone, plate, VEHICLE_ELSEWHERE);
 
         assertThat(awaitEvent("violation.resolved", plate).get("reason").asText()).isEqualTo("LEFT");
+    }
+
+    @Test
+    void aSingleMissRightAfterAConfirmationLeavesTheViolationOpenAndTheNextSightingIsTheSameViolation() {
+        String zone = newZone("no_parking", null);
+        String plate = newPlate();
+
+        detect(zone, plate, VEHICLE_IN_SPOT);
+        awaitEvent("violation.created", plate);
+        Object openedAt = violationRow(plate).get("opened_at");
+        Object graceUntil = violationRow(plate).get("grace_until");
+
+        detect(zone, plate, VEHICLE_ELSEWHERE);   // one observation that fits no spot (review F12)
+        awaitProcessed();                          // the observations of the topic are handled in order
+
+        assertThat(violationRow(plate).get("resolved_at")).as("one miss resolves nothing").isNull();
+
+        detect(zone, plate, VEHICLE_IN_SPOT);
+        awaitProcessed();
+
+        assertThat(jdbc.queryForObject("select count(*) from spot_violations where plate = ?", Integer.class, plate)).isEqualTo(1);
+        assertThat(violationRow(plate).get("grace_until")).as("the grace period is not started again").isEqualTo(graceUntil);
+        assertThat(violationRow(plate).get("opened_at")).isEqualTo(openedAt);
     }
 
     @Test
