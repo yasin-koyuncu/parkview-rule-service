@@ -1,5 +1,6 @@
 package com.parkview.ruleengine.dto.response;
 
+import com.parkview.ruleengine.domain.value.AppliedRule;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
@@ -30,6 +31,9 @@ public sealed interface EvidenceResponse {
             String spotNumber,
             @Schema(description = "Upper-case violation type", example = "OVERSTAY") String violationType,
             @Schema(description = "Plain-language text of the rule that applied; fixed when the fine was issued") String ruleSummary,
+            @Schema(description = "The rule or rules that decided it as data, as they were when the violation was opened (a copy; ruleId is the id in mapping-service, "
+                    + "see the rule history of the site). Empty when no rule decided it (the spot type, the zone, the spot's own limit); null for evidence recorded before this existed")
+            List<AppliedRule> appliedRules,
             int graceMinutes,
             Instant violationDetectedAt,
             Instant graceExpiredAt,

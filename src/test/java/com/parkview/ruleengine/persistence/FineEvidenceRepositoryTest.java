@@ -4,6 +4,7 @@ import com.parkview.ruleengine.domain.Fine;
 import com.parkview.ruleengine.domain.FineEvidence;
 import com.parkview.ruleengine.domain.Violation;
 import com.parkview.ruleengine.domain.type.ViolationType;
+import com.parkview.ruleengine.domain.value.AppliedRule;
 import com.parkview.ruleengine.repository.FineEvidenceRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -76,6 +77,24 @@ class FineEvidenceRepositoryTest {
         return tx.execute(status -> evidence.save(FineEvidence.of(fine, violation, "Storgatan 1", "Storgatan 1", "A1",
                 "The stay limit is 60 minutes (the limit of the zone) and the parking session had lasted longer.",
                 detectionIds, images, confidence)));
+    }
+
+    @Test
+    void theRulesThatDecidedItRoundTripAsDataAndAnOldRowHasNone() {
+        var rule = new AppliedRule(UUID.randomUUID(), "no_parking", "site", null, "Night ban", 10, List.of("car", "ev"), null, List.of(1, 2, 3), "22:00", "06:00", false, null, true);
+        tx.executeWithoutResult(status -> evidence.save(FineEvidence.of(fine, violation, "Storgatan 1", "Storgatan 1", "A1", "text", List.of(rule),
+                List.of(), List.of(), null)));
+
+        assertThat(evidence.findById(fineId).orElseThrow().getAppliedRules()).containsExactly(rule);
+
+        // a row from before the column existed is null, not empty: "not recorded" differs from "no rule decided it"
+        UUID oldFine = UUID.randomUUID();
+        jdbc.update("insert into fines (id, plate, site_id, zone_id, reason, amount, currency, issued_at) values (?, 'ABC123', 'z1', 'z1', 'overstay', 450, 'SEK', ?)",
+                oldFine, java.sql.Timestamp.from(ISSUED));
+        jdbc.update("insert into fine_evidence (fine_id, plate, site_id, violation_type, violation_id, rule_summary, grace_minutes, violation_detected_at, "
+                + "grace_expired_at, issued_at) values (?, 'ABC123', 'z1', 'OVERSTAY', ?, 'text', 5, ?, ?, ?)",
+                oldFine, UUID.randomUUID(), java.sql.Timestamp.from(DETECTED), java.sql.Timestamp.from(DETECTED), java.sql.Timestamp.from(ISSUED));
+        assertThat(evidence.findById(oldFine).orElseThrow().getAppliedRules()).isNull();
     }
 
     @Test

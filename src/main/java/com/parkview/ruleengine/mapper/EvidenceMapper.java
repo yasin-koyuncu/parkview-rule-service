@@ -22,7 +22,7 @@ public final class EvidenceMapper {
         }
         return new EvidenceResponse.Recorded(true, e.getFineId(), e.getPlate(), e.getCountry(), e.getZoneId(), e.getZoneAddress(), e.getSiteId(),
                 e.getSiteAddress(), e.getSpotId(),
-                e.getSpotNumber(), e.getViolationType(), e.getRuleSummary(), e.getGraceMinutes(), e.getViolationDetectedAt(),
+                e.getSpotNumber(), e.getViolationType(), e.getRuleSummary(), e.getAppliedRules(), e.getGraceMinutes(), e.getViolationDetectedAt(),
                 e.getGraceExpiredAt(), e.getIssuedAt(), e.getMinConfidence(), e.getDecisionBasis(), e.getDetectionIds(),
                 e.getImagePaths());
     }

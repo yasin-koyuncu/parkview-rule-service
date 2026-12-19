@@ -142,6 +142,22 @@ class FineEvidenceServiceTest {
     }
 
     @Test
+    void theEvidenceFreezesTheRulesThatDecidedTheViolationAndKeepsNullForOneThatHasNone() {
+        var rule = new com.parkview.ruleengine.domain.value.AppliedRule(UUID.randomUUID(), "permit", "site", null, "Permit zone", 100, List.of("car"),
+                "resident", List.of(1, 2, 3, 4, 5), "08:00", "18:00", true, null, false);
+        Violation withRules = Violation.open(spot.id(), TestFixtures.ZONE, TestFixtures.ZONE, TestFixtures.PLATE, "SE", null, ViolationType.WRONG_PERMIT,
+                DETECTED, DETECTED.plus(Duration.ofMinutes(10)), "text", List.of(rule), null);
+        ReflectionTestUtils.setField(withRules, "id", UUID.randomUUID());
+        Violation noneKnown = Violation.open(spot.id(), TestFixtures.ZONE, TestFixtures.ZONE, TestFixtures.PLATE, "SE", null, ViolationType.WRONG_PERMIT,
+                DETECTED, DETECTED.plus(Duration.ofMinutes(10)), "text", List.of(), null);
+        ReflectionTestUtils.setField(noneKnown, "id", UUID.randomUUID());
+
+        assertThat(service.record(fine, withRules).getAppliedRules()).containsExactly(rule);
+        assertThat(service.record(fine, noneKnown).getAppliedRules()).isEmpty();
+        assertThat(recorded().getAppliedRules()).isNull();      // a violation opened before the rules were recorded
+    }
+
+    @Test
     void aViolationWithoutARuleTextFallsBackToThePlainTextOfItsType() {
         Violation old = Violation.open(spot.id(), TestFixtures.ZONE, TestFixtures.ZONE, TestFixtures.PLATE, null, ViolationType.OVERSTAY, DETECTED, DETECTED);
         ReflectionTestUtils.setField(old, "id", UUID.randomUUID());

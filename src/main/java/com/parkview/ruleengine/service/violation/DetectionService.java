@@ -110,7 +110,7 @@ public class DetectionService {
             violationResolver.resolveOthers(country, plate, place, null, null, ResolutionReason.CORRECTED);
         } else {
             ViolationType type = finding.get().type();
-            violationOpener.confirm(spot, type, country, plate, event.cameraId(), finding.get().ruleSummary(), observedAt);
+            violationOpener.confirm(spot, type, country, plate, event.cameraId(), finding.get().ruleSummary(), finding.get().rules(), observedAt);
             violationResolver.resolveOthers(country, plate, place, spot.id(), type, ResolutionReason.CORRECTED);
         }
     }

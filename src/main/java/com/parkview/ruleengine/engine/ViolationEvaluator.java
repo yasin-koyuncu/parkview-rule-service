@@ -86,7 +86,7 @@ public class ViolationEvaluator {
     }
 
     private static Optional<Finding> finding(ViolationType type, Observation observation, RuleOutcome outcome, int limitMinutes) {
-        return Optional.of(new Finding(type, RuleSummaries.of(type, observation, outcome, limitMinutes)));
+        return Optional.of(new Finding(type, RuleSummaries.of(type, observation, outcome, limitMinutes), AppliedRules.of(type, outcome)));
     }
 
     /** One permit query for every permit type demanded (spot and rule), compared case-insensitively. */

@@ -5,6 +5,7 @@ import com.parkview.ruleengine.client.ActiveSessionDirectory;
 import com.parkview.ruleengine.client.HolidayCalendar;
 import com.parkview.ruleengine.client.VehicleDirectory;
 import com.parkview.ruleengine.config.RuleEngineProperties;
+import com.parkview.ruleengine.domain.value.AppliedRule;
 import com.parkview.ruleengine.domain.value.ParkingSpot;
 import com.parkview.ruleengine.domain.type.VehicleClass;
 import com.parkview.ruleengine.domain.type.ViolationType;
@@ -143,6 +144,70 @@ class RuleSummariesTest {
 
         assertThat(finding.type()).isEqualTo(ViolationType.BOUNDARY_EXCEEDED);
         assertThat(finding.ruleSummary()).isEqualTo("The vehicle was not inside the lines of the parking spot (spot A1).");
+    }
+
+    // ---- the same decision as data (review F17) ----
+
+    @Test
+    void aNoParkingRuleIsKeptAsDataWithItsIdWindowAndRole() {
+        ZoneRule rule = Rules.rule().id("11111111-1111-1111-1111-111111111111").priority(7).weekdays(5, 1, 3).window("08:00", "18:00").holidays(false)
+                .vehicles("truck", "car").noParking().build();
+
+        Finding finding = assess(spot("paid", null, 0), true, 0, rule);
+
+        assertThat(finding.rules()).containsExactly(new AppliedRule(UUID.fromString("11111111-1111-1111-1111-111111111111"), "no_parking", "zone",
+                Rules.ZONE, "rule", 7, List.of("truck", "car"), null, List.of(1, 3, 5), "08:00", "18:00", false, null, true));
+    }
+
+    @Test
+    void aMissingPermitKeepsTheRuleThatDemandedItAndNothingWhenOnlyTheSpotDid() {
+        when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any(), any())).thenReturn(false);
+
+        Finding byRule = assess(spot("paid", null, 0), true, 0, Rules.rule().permit("disabled").build());
+        Finding bySpotOnly = assess(spot("permit", "resident", 0), true, 0);
+
+        assertThat(byRule.rules()).singleElement().satisfies(r -> {
+            assertThat(r.role()).isEqualTo("permit");
+            assertThat(r.permitRequired()).isEqualTo("disabled");
+        });
+        assertThat(bySpotOnly.type()).isEqualTo(ViolationType.WRONG_PERMIT);
+        assertThat(bySpotOnly.rules()).isEmpty();
+    }
+
+    @Test
+    void anOverstayKeepsTheRuleThatSetTheLimitOnlyWhenARuleDid() {
+        when(sessions.startOfActiveSession("SE", PLATE, Place.of(ZONE_ID, ZONE_ID))).thenReturn(Optional.of(NOW.minusSeconds(3 * 3600)));
+
+        Finding byRule = assess(spot("paid", null, 0), true, 240, Rules.rule().maxMinutes(60).build());
+        Finding bySpot = assess(spot("timed", null, 90), true, 240);
+        Finding byZone = assess(spot("paid", null, 0), true, 120);
+
+        assertThat(byRule.rules()).singleElement().satisfies(r -> {
+            assertThat(r.role()).isEqualTo("max_minutes");
+            assertThat(r.maxMinutes()).isEqualTo(60);
+        });
+        assertThat(bySpot.rules()).isEmpty();
+        assertThat(byZone.rules()).isEmpty();
+    }
+
+    @Test
+    void aSiteRuleIsMarkedAsOneAndHasNoZone() {
+        ZoneRule siteRule = new ZoneRule(UUID.randomUUID(), null, "Place ban", 100, List.of(), null, java.util.Set.of(1, 2, 3, 4, 5, 6, 7),
+                java.time.LocalTime.of(0, 0), java.time.LocalTime.of(23, 59), true, null, true);
+
+        Finding finding = assess(spot("paid", null, 0), true, 0, siteRule);
+
+        assertThat(finding.rules()).singleElement().satisfies(r -> {
+            assertThat(r.scope()).isEqualTo("site");
+            assertThat(r.zoneId()).isNull();
+            assertThat(r.ruleId()).isEqualTo(siteRule.id());
+        });
+    }
+
+    @Test
+    void whenNoRuleDecidedTheListIsEmpty() {
+        assertThat(assess(spot("no_parking", null, 0), true, 0).rules()).isEmpty();      // the spot type
+        assertThat(assess(spot("paid", null, 0), false, 0).rules()).isEmpty();           // the lines of the spot
     }
 
     @Test
