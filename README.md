@@ -427,7 +427,10 @@ as `PUBLIC` for this path and `POST` only, and `PublicFineService` checks the pl
   Headers: `Cache-Control: no-store`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`.
 * An unknown number and a wrong plate are the same `404` (`notFound.fine`); so is the right text with another country. A plate that does not fit the format of its country is a `400`.
 * Wrong plates are counted per fine number in `fine_public_lookups`, for numbers that do not exist as well: after `max-failures` (5) within `window` (15 minutes) the number
-  answers `429` (`publicLookup.locked`, with `Retry-After`) even for the right plate. The gateway adds a per-address limit (the tier of the sign-in endpoints).
+  answers `429` (`publicLookup.locked`, with `Retry-After`) even for the right plate. The count, the read of the fine and the row of the look-up are one step per fine number,
+  in a transaction under a Postgres advisory lock on the number (`pg_advisory_xact_lock`; a number that does not exist has no row to lock): calls that arrive together are decided
+  one after the other, so the sixth wrong plate in a window is refused and not every call in flight; other numbers do not wait. The decision commits before the answer is thrown, so
+  the row survives the `404`/`429`. The gateway adds a per-address limit (the tier of the sign-in endpoints).
 * Every look-up is a row: fine number, time, outcome (`ok`, `not_found`, `locked`) and a keyed hash of the caller's address. The plate that was typed is never stored or logged.
   `PublicLookupPruneJob` deletes rows older than `keep` (30 days) every night.
 

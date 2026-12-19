@@ -13,6 +13,7 @@ import com.parkview.ruleengine.repository.PublicFineLookupRepository;
 import com.parkview.ruleengine.util.PlateCountries;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -32,18 +33,39 @@ import javax.crypto.spec.SecretKeySpec;
  *
  * <p>An unknown fine number and a wrong plate are the same answer ({@link ResourceNotFoundException}, code {@code notFound.fine}), so the page
  * cannot tell which numbers exist or which plate belongs to a fine. Wrong plates are counted per fine number within the window, for numbers that
- * do not exist as well; the next try after the limit is a 429 whatever the number. Every look-up is recorded in its own transaction (this class is
- * not transactional, the rows must survive the exception that answers the request). The plate that was typed is never stored or logged.
+ * do not exist as well; the next try after the limit is a 429 whatever the number. Every look-up is recorded, and the rows must survive the
+ * exception that answers the request: this class is not transactional, the decision is made in a transaction of its own (see {@link #decide}) that
+ * commits before the answer is thrown. The plate that was typed is never stored or logged.
+ *
+ * <p>The count of wrong plates is check-then-act (count, read the fine, save a row), so the decision runs under a Postgres advisory lock on the
+ * fine number: calls for one number that arrive together are decided one after the other, and the sixth wrong plate in a window is refused
+ * instead of every call in flight seeing fewer than five (review F14). Calls for other numbers do not wait for each other.
  */
 @Service
 @RequiredArgsConstructor
 public class PublicFineService {
 
+    /** The key of the advisory lock is this text and the fine number, so no other use of advisory locks in the database can share it. */
+    private static final String LOCK_PREFIX = "rule.public-fine-lookup:";
+
     private final FineRepository fines;
     private final FineEvidenceService evidence;
     private final PublicFineLookupRepository lookups;
     private final PublicLookupProperties properties;
+    private final TransactionTemplate transaction;
     private final Clock clock;
+
+    /** What one look-up came to; the answer is made from it after the transaction has committed. */
+    private sealed interface Decision {
+        record Locked(Duration retryAfter) implements Decision {
+        }
+
+        record NotFound() implements Decision {
+        }
+
+        record Found(Fine fine) implements Decision {
+        }
+    }
 
     /**
      * @param country       the registration country of the plate, any case; absent means {@code SE} (ADR 0025 D9)
@@ -55,22 +77,37 @@ public class PublicFineService {
     public PublicFineResponse lookup(UUID fineId, String country, String typedPlate, String clientAddress) {
         Instant now = clock.instant();
         String clientHash = hash(clientAddress);
+        String typedCountry = PlateCountries.of(country);
+
+        Decision decision = transaction.execute(status -> decide(fineId, typedCountry, typedPlate, now, clientHash));
+        return switch (decision) {
+            case Decision.Locked locked ->
+                    throw TooManyRequestsException.coded("publicLookup.locked", "Too many attempts for this fine. Try again later.", locked.retryAfter());
+            case Decision.NotFound notFound -> throw new ResourceNotFoundException("Fine", fineId);
+            case Decision.Found found -> EvidenceMapper.toPublic(evidence.explain(found.fine()));
+        };
+    }
+
+    /**
+     * Counts the wrong plates, reads the fine and records the outcome, as one step per fine number: the advisory lock is held until the
+     * transaction commits, so a second call for the same number counts after the row of the first is there.
+     */
+    private Decision decide(UUID fineId, String typedCountry, String typedPlate, Instant now, String clientHash) {
+        lookups.lockXact(LOCK_PREFIX + fineId);
 
         List<Instant> failures = lookups.failuresSince(fineId, now.minus(properties.window()));
         if (failures.size() >= properties.maxFailures()) {
             lookups.save(PublicFineLookup.of(fineId, now, PublicFineLookup.LOCKED, clientHash));
-            Duration wait = Duration.between(now, failures.get(failures.size() - properties.maxFailures()).plus(properties.window()));
-            throw TooManyRequestsException.coded("publicLookup.locked", "Too many attempts for this fine. Try again later.", wait);
+            return new Decision.Locked(Duration.between(now, failures.get(failures.size() - properties.maxFailures()).plus(properties.window())));
         }
 
-        String typedCountry = PlateCountries.of(country);
         Optional<Fine> fine = fines.findById(fineId).filter(f -> samePlate(f.getCountry(), f.getPlate(), typedCountry, typedPlate));
         if (fine.isEmpty()) {
             lookups.save(PublicFineLookup.of(fineId, now, PublicFineLookup.NOT_FOUND, clientHash));
-            throw new ResourceNotFoundException("Fine", fineId);
+            return new Decision.NotFound();
         }
         lookups.save(PublicFineLookup.of(fineId, now, PublicFineLookup.OK, clientHash));
-        return EvidenceMapper.toPublic(evidence.explain(fine.get()));
+        return new Decision.Found(fine.get());
     }
 
     /**
