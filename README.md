@@ -436,7 +436,8 @@ as `PUBLIC` for this path and `POST` only, and `PublicFineService` checks the pl
 | `PUBLIC_LOOKUP_MAX_FAILURES` | `5` | wrong plates per fine number within the window before it is locked |
 | `PUBLIC_LOOKUP_WINDOW` | `PT15M` | the window the wrong plates are counted in |
 | `PUBLIC_LOOKUP_KEEP` | `P30D` | how long the look-up rows are kept (at least the window) |
-| `PUBLIC_LOOKUP_HASH_SALT` | empty | key of the address hash; set it in production (empty hashes without a key) |
+| `PUBLIC_LOOKUP_HASH_SALT` | empty | key of the address hash; **required in production** (empty hashes the address with plain SHA-256, which an attacker can work out for an IPv4 address; the service refuses to start without it when the profile is `prod` or `production`, or when `PUBLIC_LOOKUP_REQUIRE_HASH_SALT=true`) |
+| `PUBLIC_LOOKUP_REQUIRE_HASH_SALT` | `false` | refuse to start without `PUBLIC_LOOKUP_HASH_SALT`; always on when the active profile is `prod` or `production`. A deployment that sets no such profile has to set this to `true` itself |
 | `PUBLIC_LOOKUP_PRUNE_CRON` | `0 35 3 * * *` | when old rows are deleted |
 
 ## Events

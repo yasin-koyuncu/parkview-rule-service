@@ -41,7 +41,7 @@ class PublicFineServiceTest {
     private final FineRepository fines = mock(FineRepository.class);
     private final FineEvidenceService evidence = mock(FineEvidenceService.class);
     private final PublicFineLookupRepository lookups = mock(PublicFineLookupRepository.class);
-    private final PublicLookupProperties properties = new PublicLookupProperties(5, Duration.ofMinutes(15), Duration.ofDays(30), "", "0 35 3 * * *", 1000);
+    private final PublicLookupProperties properties = new PublicLookupProperties(5, Duration.ofMinutes(15), Duration.ofDays(30), "", false, "0 35 3 * * *", 1000);
     private final PublicFineService service = new PublicFineService(fines, evidence, lookups, properties, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private Fine fine;
@@ -188,7 +188,7 @@ class PublicFineServiceTest {
 
     @Test
     void theAddressHashChangesWithTheKeyAndIsNotThePlainHash() {
-        PublicLookupProperties salted = new PublicLookupProperties(5, Duration.ofMinutes(15), Duration.ofDays(30), "secret", "0 35 3 * * *", 1000);
+        PublicLookupProperties salted = new PublicLookupProperties(5, Duration.ofMinutes(15), Duration.ofDays(30), "secret", false, "0 35 3 * * *", 1000);
         PublicFineService withKey = new PublicFineService(fines, evidence, lookups, salted, Clock.fixed(NOW, ZoneOffset.UTC));
 
         service.lookup(FINE_ID, "SE", "ABC123", "203.0.113.7");

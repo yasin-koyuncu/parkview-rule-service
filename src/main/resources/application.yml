@@ -62,6 +62,7 @@ parkview:
     window: ${PUBLIC_LOOKUP_WINDOW:PT15M}
     keep: ${PUBLIC_LOOKUP_KEEP:P30D}
     hash-salt: ${PUBLIC_LOOKUP_HASH_SALT:}      # set it in production; empty hashes the address without a key
+    require-hash-salt: ${PUBLIC_LOOKUP_REQUIRE_HASH_SALT:false}   # always on for profiles prod / production
     prune-cron: ${PUBLIC_LOOKUP_PRUNE_CRON:0 35 3 * * *}
   rule-engine:
     iou-threshold: 0.85
