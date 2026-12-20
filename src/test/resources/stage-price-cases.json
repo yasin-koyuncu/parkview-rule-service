@@ -1,0 +1,1774 @@
+{
+ "_comment": "Pricing by the stages of the rules (ADR 0045). priceCases: session-service prices a stay from a price plan (the snapshot rule-service builds when the session starts; `calendar` holds the holidays and the day types the plans of the cases share: the test merges `calendar.holidays` as `holidays` and `calendar.dayTypes` as `dayTypes` into each plan; it is a small calendar of its own, not the real one) and must give exactly `expected`; times are LOCAL in the plan's zone (winter time is UTC+1, summer time UTC+2), amounts are major units as text, compared as numbers. planCases: rule-service builds the plan of a place from the rules mapping-service publishes and must give exactly `expectedRules` (in that order; numbers are compared as numbers, `dailyCap` 120 is 120.00) and `expectedPricedByStages` (true when some kept rule has a FEE stage). A rule with `enabled` false is not read at all (the repository reads enabled rules only); the test drops it before building. The plan also carries the holidays of the site's country from the day of `start` for 400 days (`holidayChecks`, with `dayTypes` per date: a day that is in none of the lists is a weekday): the calendar of rule-service, which counts Christmas Eve, Midsummer Eve and New Year's Eve as holidays besides the statutory ones. Keep the copies identical (parkview-e2e contracts/, rule-service and session-service src/test/resources/). The amounts were computed by an independent reference implementation (a script), not by either service.",
+ "unitSeconds": 60,
+ "calendar": {
+  "start": "2026-12-11",
+  "days": 400,
+  "holidays": [
+   "2026-12-25",
+   "2026-12-26",
+   "2027-01-01",
+   "2027-01-06"
+  ],
+  "dayTypes": {
+   "2026-12-12": "DAY_BEFORE_HOLIDAY",
+   "2026-12-13": "HOLIDAY",
+   "2026-12-19": "DAY_BEFORE_HOLIDAY",
+   "2026-12-20": "HOLIDAY",
+   "2026-12-24": "DAY_BEFORE_HOLIDAY",
+   "2026-12-25": "HOLIDAY",
+   "2026-12-26": "HOLIDAY",
+   "2026-12-27": "HOLIDAY",
+   "2026-12-31": "DAY_BEFORE_HOLIDAY",
+   "2027-01-01": "HOLIDAY",
+   "2027-01-02": "DAY_BEFORE_HOLIDAY",
+   "2027-01-03": "HOLIDAY",
+   "2027-01-05": "DAY_BEFORE_HOLIDAY",
+   "2027-01-06": "HOLIDAY",
+   "2027-01-09": "DAY_BEFORE_HOLIDAY",
+   "2027-01-10": "HOLIDAY",
+   "2027-01-16": "DAY_BEFORE_HOLIDAY",
+   "2027-01-17": "HOLIDAY",
+   "2027-01-23": "DAY_BEFORE_HOLIDAY",
+   "2027-01-24": "HOLIDAY",
+   "2027-01-30": "DAY_BEFORE_HOLIDAY",
+   "2027-01-31": "HOLIDAY",
+   "2027-02-06": "DAY_BEFORE_HOLIDAY",
+   "2027-02-07": "HOLIDAY",
+   "2027-02-13": "DAY_BEFORE_HOLIDAY",
+   "2027-02-14": "HOLIDAY",
+   "2027-02-20": "DAY_BEFORE_HOLIDAY",
+   "2027-02-21": "HOLIDAY",
+   "2027-02-27": "DAY_BEFORE_HOLIDAY",
+   "2027-02-28": "HOLIDAY",
+   "2027-03-06": "DAY_BEFORE_HOLIDAY",
+   "2027-03-07": "HOLIDAY",
+   "2027-03-13": "DAY_BEFORE_HOLIDAY",
+   "2027-03-14": "HOLIDAY",
+   "2027-03-20": "DAY_BEFORE_HOLIDAY",
+   "2027-03-21": "HOLIDAY",
+   "2027-03-27": "DAY_BEFORE_HOLIDAY",
+   "2027-03-28": "HOLIDAY",
+   "2027-04-03": "DAY_BEFORE_HOLIDAY",
+   "2027-04-04": "HOLIDAY",
+   "2027-04-10": "DAY_BEFORE_HOLIDAY",
+   "2027-04-11": "HOLIDAY",
+   "2027-04-17": "DAY_BEFORE_HOLIDAY",
+   "2027-04-18": "HOLIDAY",
+   "2027-04-24": "DAY_BEFORE_HOLIDAY",
+   "2027-04-25": "HOLIDAY",
+   "2027-05-01": "DAY_BEFORE_HOLIDAY",
+   "2027-05-02": "HOLIDAY",
+   "2027-05-08": "DAY_BEFORE_HOLIDAY",
+   "2027-05-09": "HOLIDAY",
+   "2027-05-15": "DAY_BEFORE_HOLIDAY",
+   "2027-05-16": "HOLIDAY",
+   "2027-05-22": "DAY_BEFORE_HOLIDAY",
+   "2027-05-23": "HOLIDAY",
+   "2027-05-29": "DAY_BEFORE_HOLIDAY",
+   "2027-05-30": "HOLIDAY",
+   "2027-06-05": "DAY_BEFORE_HOLIDAY",
+   "2027-06-06": "HOLIDAY",
+   "2027-06-12": "DAY_BEFORE_HOLIDAY",
+   "2027-06-13": "HOLIDAY",
+   "2027-06-19": "DAY_BEFORE_HOLIDAY",
+   "2027-06-20": "HOLIDAY",
+   "2027-06-26": "DAY_BEFORE_HOLIDAY",
+   "2027-06-27": "HOLIDAY",
+   "2027-07-03": "DAY_BEFORE_HOLIDAY",
+   "2027-07-04": "HOLIDAY",
+   "2027-07-10": "DAY_BEFORE_HOLIDAY",
+   "2027-07-11": "HOLIDAY",
+   "2027-07-17": "DAY_BEFORE_HOLIDAY",
+   "2027-07-18": "HOLIDAY",
+   "2027-07-24": "DAY_BEFORE_HOLIDAY",
+   "2027-07-25": "HOLIDAY",
+   "2027-07-31": "DAY_BEFORE_HOLIDAY",
+   "2027-08-01": "HOLIDAY",
+   "2027-08-07": "DAY_BEFORE_HOLIDAY",
+   "2027-08-08": "HOLIDAY",
+   "2027-08-14": "DAY_BEFORE_HOLIDAY",
+   "2027-08-15": "HOLIDAY",
+   "2027-08-21": "DAY_BEFORE_HOLIDAY",
+   "2027-08-22": "HOLIDAY",
+   "2027-08-28": "DAY_BEFORE_HOLIDAY",
+   "2027-08-29": "HOLIDAY",
+   "2027-09-04": "DAY_BEFORE_HOLIDAY",
+   "2027-09-05": "HOLIDAY",
+   "2027-09-11": "DAY_BEFORE_HOLIDAY",
+   "2027-09-12": "HOLIDAY",
+   "2027-09-18": "DAY_BEFORE_HOLIDAY",
+   "2027-09-19": "HOLIDAY",
+   "2027-09-25": "DAY_BEFORE_HOLIDAY",
+   "2027-09-26": "HOLIDAY",
+   "2027-10-02": "DAY_BEFORE_HOLIDAY",
+   "2027-10-03": "HOLIDAY",
+   "2027-10-09": "DAY_BEFORE_HOLIDAY",
+   "2027-10-10": "HOLIDAY",
+   "2027-10-16": "DAY_BEFORE_HOLIDAY",
+   "2027-10-17": "HOLIDAY",
+   "2027-10-23": "DAY_BEFORE_HOLIDAY",
+   "2027-10-24": "HOLIDAY",
+   "2027-10-30": "DAY_BEFORE_HOLIDAY",
+   "2027-10-31": "HOLIDAY",
+   "2027-11-06": "DAY_BEFORE_HOLIDAY",
+   "2027-11-07": "HOLIDAY",
+   "2027-11-13": "DAY_BEFORE_HOLIDAY",
+   "2027-11-14": "HOLIDAY",
+   "2027-11-20": "DAY_BEFORE_HOLIDAY",
+   "2027-11-21": "HOLIDAY",
+   "2027-11-27": "DAY_BEFORE_HOLIDAY",
+   "2027-11-28": "HOLIDAY",
+   "2027-12-04": "DAY_BEFORE_HOLIDAY",
+   "2027-12-05": "HOLIDAY",
+   "2027-12-11": "DAY_BEFORE_HOLIDAY",
+   "2027-12-12": "HOLIDAY",
+   "2027-12-18": "DAY_BEFORE_HOLIDAY",
+   "2027-12-19": "HOLIDAY",
+   "2027-12-25": "DAY_BEFORE_HOLIDAY",
+   "2027-12-26": "HOLIDAY",
+   "2028-01-01": "DAY_BEFORE_HOLIDAY",
+   "2028-01-02": "HOLIDAY",
+   "2028-01-08": "DAY_BEFORE_HOLIDAY",
+   "2028-01-09": "HOLIDAY"
+  }
+ },
+ "plans": {
+  "discThenFee": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "r1",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": [
+      "WEEKDAY"
+     ],
+     "appliesHolidays": true,
+     "startTime": "08:00",
+     "endTime": "18:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": 120,
+       "kind": "DISC"
+      },
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 15
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "discThenFeeFromWindow": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "r1",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": [
+      "WEEKDAY"
+     ],
+     "appliesHolidays": true,
+     "startTime": "08:00",
+     "endTime": "18:00",
+     "limitFrom": "WINDOW_START",
+     "stages": [
+      {
+       "minutes": 120,
+       "kind": "DISC"
+      },
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 15
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "allDayFeeWithCap": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "r1",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 20
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": 100
+    }
+   ]
+  },
+  "allDayFee": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "r1",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 20
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "weekdayFee": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "r1",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": [
+      "WEEKDAY"
+     ],
+     "appliesHolidays": true,
+     "startTime": "08:00",
+     "endTime": "18:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 10
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "lowNumberShadows": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "a",
+     "level": "ZONE",
+     "priority": 50,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FREE"
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    },
+    {
+     "id": "b",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 20
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "legacyLimitShadows": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "a",
+     "level": "ZONE",
+     "priority": 50,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": null,
+     "maxMinutes": 120,
+     "dailyCap": null
+    },
+    {
+     "id": "b",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 20
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "zoneBeforeSite": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "z",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 5
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    },
+    {
+     "id": "s",
+     "level": "SITE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 30
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "nightFee": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "n",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "22:00",
+     "endTime": "06:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 5
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "freeThenFee": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "f",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": 30,
+       "kind": "FREE"
+      },
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 20
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "progressive": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "p",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": 60,
+       "kind": "FEE",
+       "pricePerHour": 10
+      },
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 20
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "tenPerHour": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "t",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 10
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "yen": {
+   "version": 1,
+   "currency": "JPY",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "y",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 600
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "discThenOver": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": false,
+   "rules": [
+    {
+     "id": "o",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": 60,
+       "kind": "DISC"
+      },
+      {
+       "minutes": null,
+       "kind": "OVER"
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  },
+  "noRules": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": false,
+   "rules": []
+  },
+  "holidayFreeWeekdayFee": {
+   "version": 1,
+   "currency": "SEK",
+   "timezone": "Europe/Stockholm",
+   "unitSeconds": 60,
+   "pricedByStages": true,
+   "rules": [
+    {
+     "id": "h",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": [
+      "HOLIDAY"
+     ],
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FREE"
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    },
+    {
+     "id": "w",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": [
+      "WEEKDAY",
+      "DAY_BEFORE_HOLIDAY"
+     ],
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 10
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ]
+  }
+ },
+ "priceCases": [
+  {
+   "name": "disc two hours then 15 an hour: 10:00 to 14:00 is two paid hours",
+   "plan": "discThenFee",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T14:00:00",
+   "expected": "30.00"
+  },
+  {
+   "name": "disc two hours: 90 minutes is free",
+   "plan": "discThenFee",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T11:30:00",
+   "expected": "0.00"
+  },
+  {
+   "name": "the first unit after the disc is paid in full: 30 s over the two hours is one minute at 15 an hour",
+   "plan": "discThenFee",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T12:00:30",
+   "expected": "0.25"
+  },
+  {
+   "name": "arrived before the window, counted from arrival: the window opens at 08:00, 120 minutes of the stay have passed at 09:00",
+   "plan": "discThenFee",
+   "start": "2026-12-11T07:00:00",
+   "end": "2026-12-11T10:00:00",
+   "expected": "15.00"
+  },
+  {
+   "name": "arrived before the window, counted from the window start: 08:00 to 10:00 is the disc, nothing to pay",
+   "plan": "discThenFeeFromWindow",
+   "start": "2026-12-11T07:00:00",
+   "end": "2026-12-11T10:00:00",
+   "expected": "0.00"
+  },
+  {
+   "name": "counted from the window start: the fee starts at 10:00, one paid hour to 11:00",
+   "plan": "discThenFeeFromWindow",
+   "start": "2026-12-11T07:00:00",
+   "end": "2026-12-11T11:00:00",
+   "expected": "15.00"
+  },
+  {
+   "name": "outside the window nothing applies: a Friday evening",
+   "plan": "discThenFee",
+   "start": "2026-12-11T20:00:00",
+   "end": "2026-12-11T22:00:00",
+   "expected": "0.00"
+  },
+  {
+   "name": "daily cap: 12 hours at 20 an hour on each of two days is cut to 100 a day",
+   "plan": "allDayFeeWithCap",
+   "start": "2026-12-11T12:00:00",
+   "end": "2026-12-12T12:00:00",
+   "expected": "200.00"
+  },
+  {
+   "name": "daily cap: below the cap it is the plain price",
+   "plan": "allDayFeeWithCap",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T13:00:00",
+   "expected": "60.00"
+  },
+  {
+   "name": "a weekday rule does not apply on a Saturday (the day before a holiday)",
+   "plan": "weekdayFee",
+   "start": "2026-12-12T10:00:00",
+   "end": "2026-12-12T12:00:00",
+   "expected": "0.00"
+  },
+  {
+   "name": "a weekday rule does not apply on a public holiday",
+   "plan": "weekdayFee",
+   "start": "2026-12-25T10:00:00",
+   "end": "2026-12-25T12:00:00",
+   "expected": "0.00"
+  },
+  {
+   "name": "a weekday rule applies on a Friday: two hours at 10",
+   "plan": "weekdayFee",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T12:00:00",
+   "expected": "20.00"
+  },
+  {
+   "name": "the window ends at 18:00: the hour after it is not charged",
+   "plan": "weekdayFee",
+   "start": "2026-12-11T17:00:00",
+   "end": "2026-12-11T19:00:00",
+   "expected": "10.00"
+  },
+  {
+   "name": "the lower priority number decides: a free rule with priority 50 shadows the fee",
+   "plan": "lowNumberShadows",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T14:00:00",
+   "expected": "0.00"
+  },
+  {
+   "name": "a rule from before stages with a stay limit still decides and is not priced, so it shadows a fee rule behind it",
+   "plan": "legacyLimitShadows",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T14:00:00",
+   "expected": "0.00"
+  },
+  {
+   "name": "a zone rule is judged before a site rule of the same priority",
+   "plan": "zoneBeforeSite",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T11:00:00",
+   "expected": "5.00"
+  },
+  {
+   "name": "a night window across midnight: 23:00 to 07:00, only 23:00 to 06:00 is inside the window, seven hours at 5",
+   "plan": "nightFee",
+   "start": "2026-12-11T23:00:00",
+   "end": "2026-12-12T07:00:00",
+   "expected": "35.00"
+  },
+  {
+   "name": "free for 30 minutes, then 20 an hour: one hour costs half an hour",
+   "plan": "freeThenFee",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T11:00:00",
+   "expected": "10.00"
+  },
+  {
+   "name": "progressive: the first hour 10, then 20 an hour, three hours",
+   "plan": "progressive",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T13:00:00",
+   "expected": "50.00"
+  },
+  {
+   "name": "rounded once at the end: 100 seconds at 10 an hour is two started minutes, 0.33",
+   "plan": "tenPerHour",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T10:01:40",
+   "expected": "0.33"
+  },
+  {
+   "name": "a currency without decimals: 90 minutes at 600 an hour",
+   "plan": "yen",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T11:30:00",
+   "expected": "900"
+  },
+  {
+   "name": "disc then not allowed is never priced, however long the stay",
+   "plan": "discThenOver",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T15:00:00",
+   "expected": "0.00"
+  },
+  {
+   "name": "a stay of no length costs nothing",
+   "plan": "allDayFee",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T10:00:00",
+   "expected": "0.00"
+  },
+  {
+   "name": "no rule at all costs nothing",
+   "plan": "noRules",
+   "start": "2026-12-11T10:00:00",
+   "end": "2026-12-11T14:00:00",
+   "expected": "0.00"
+  },
+  {
+   "name": "the clock goes forward: noon to noon over the change to summer time is 23 real hours",
+   "plan": "allDayFee",
+   "start": "2027-03-27T12:00:00",
+   "end": "2027-03-28T12:00:00",
+   "expected": "460.00"
+  },
+  {
+   "name": "a public holiday is decided by the free rule, the fee rule does not apply to it",
+   "plan": "holidayFreeWeekdayFee",
+   "start": "2026-12-25T10:00:00",
+   "end": "2026-12-25T12:00:00",
+   "expected": "0.00"
+  },
+  {
+   "name": "the same plan on a Saturday: the day before a holiday is paid",
+   "plan": "holidayFreeWeekdayFee",
+   "start": "2026-12-12T10:00:00",
+   "end": "2026-12-12T12:00:00",
+   "expected": "20.00"
+  }
+ ],
+ "holidayChecks": {
+  "country": "SE",
+  "start": "2026-12-11",
+  "dayTypes": {
+   "HOLIDAY": [
+    "2026-12-13",
+    "2026-12-24",
+    "2026-12-25",
+    "2027-06-06"
+   ],
+   "DAY_BEFORE_HOLIDAY": [
+    "2026-12-12",
+    "2026-12-23",
+    "2026-12-30",
+    "2027-06-05"
+   ],
+   "WEEKDAY": [
+    "2026-12-11",
+    "2026-12-14",
+    "2027-06-04"
+   ]
+  },
+  "contain": [
+   "2026-12-24",
+   "2026-12-25",
+   "2026-12-26",
+   "2026-12-31",
+   "2027-01-01",
+   "2027-06-06",
+   "2027-06-25",
+   "2027-12-25"
+  ],
+  "absent": [
+   "2026-12-11",
+   "2026-12-28",
+   "2027-04-06"
+  ]
+ },
+ "planCases": [
+  {
+   "name": "zone rules then site rules, by priority, a zone rule first at equal priority",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-11T10:00:00",
+   "rules": [
+    {
+     "id": "b-site-fee",
+     "zoneId": null,
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 30
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false
+    },
+    {
+     "id": "a-disc-fee",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "08:00",
+     "endTime": "18:00",
+     "appliesHolidays": true,
+     "dayTypes": [
+      "WEEKDAY"
+     ],
+     "stages": [
+      {
+       "minutes": 120,
+       "kind": "DISC"
+      },
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 15
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": 120,
+     "maxMinutes": null,
+     "noParking": false
+    },
+    {
+     "id": "c-legacy",
+     "zoneId": "z1",
+     "priority": 50,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "startTime": "08:00",
+     "endTime": "18:00",
+     "appliesHolidays": false,
+     "dayTypes": null,
+     "stages": null,
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": 120,
+     "noParking": false
+    }
+   ],
+   "expectedRules": [
+    {
+     "id": "c-legacy",
+     "level": "ZONE",
+     "priority": 50,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "dayTypes": null,
+     "appliesHolidays": false,
+     "startTime": "08:00",
+     "endTime": "18:00",
+     "limitFrom": "ARRIVAL",
+     "stages": null,
+     "maxMinutes": 120,
+     "dailyCap": null
+    },
+    {
+     "id": "a-disc-fee",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": [
+      "WEEKDAY"
+     ],
+     "appliesHolidays": true,
+     "startTime": "08:00",
+     "endTime": "18:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": 120,
+       "kind": "DISC"
+      },
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 15
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": 120
+    },
+    {
+     "id": "b-site-fee",
+     "level": "SITE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 30
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ],
+   "expectedPricedByStages": true
+  },
+  {
+   "name": "left out: switched off, a ban, a rule for some vehicles, a permit rule, a rule that sets no stay limit or stages",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-11T10:00:00",
+   "rules": [
+    {
+     "id": "a-disc-fee",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "08:00",
+     "endTime": "18:00",
+     "appliesHolidays": true,
+     "dayTypes": [
+      "WEEKDAY"
+     ],
+     "stages": [
+      {
+       "minutes": 120,
+       "kind": "DISC"
+      },
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 15
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": 120,
+     "maxMinutes": null,
+     "noParking": false
+    },
+    {
+     "id": "off",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": false,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 99
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false
+    },
+    {
+     "id": "ban",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": null,
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": true
+    },
+    {
+     "id": "ev",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [
+      "ev"
+     ],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 1
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false
+    },
+    {
+     "id": "perm",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": "resident",
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 1
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false
+    },
+    {
+     "id": "plain",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": null,
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false
+    },
+    {
+     "id": "zero",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": null,
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": 0,
+     "noParking": false
+    }
+   ],
+   "expectedRules": [
+    {
+     "id": "a-disc-fee",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": [
+      "WEEKDAY"
+     ],
+     "appliesHolidays": true,
+     "startTime": "08:00",
+     "endTime": "18:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": 120,
+       "kind": "DISC"
+      },
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 15
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": 120
+    }
+   ],
+   "expectedPricedByStages": true
+  },
+  {
+   "name": "only free and disc stages: nothing is priced by stages",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-11T10:00:00",
+   "rules": [
+    {
+     "id": "d",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": 120,
+       "kind": "DISC"
+      },
+      {
+       "minutes": null,
+       "kind": "OVER"
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false
+    }
+   ],
+   "expectedRules": [
+    {
+     "id": "d",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": 120,
+       "kind": "DISC"
+      },
+      {
+       "minutes": null,
+       "kind": "OVER"
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ],
+   "expectedPricedByStages": false
+  },
+  {
+   "name": "a session without a zone gets the rules of the site only",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": null,
+   "start": "2026-12-11T10:00:00",
+   "rules": [
+    {
+     "id": "a-disc-fee",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "08:00",
+     "endTime": "18:00",
+     "appliesHolidays": true,
+     "dayTypes": [
+      "WEEKDAY"
+     ],
+     "stages": [
+      {
+       "minutes": 120,
+       "kind": "DISC"
+      },
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 15
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": 120,
+     "maxMinutes": null,
+     "noParking": false
+    },
+    {
+     "id": "b-site-fee",
+     "zoneId": null,
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 30
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false
+    }
+   ],
+   "expectedRules": [
+    {
+     "id": "b-site-fee",
+     "level": "SITE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 30
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ],
+   "expectedPricedByStages": true
+  },
+  {
+   "name": "rules of another zone are not part of the plan",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-11T10:00:00",
+   "rules": [
+    {
+     "id": "other",
+     "zoneId": "z2",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 5
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false
+    }
+   ],
+   "expectedRules": [],
+   "expectedPricedByStages": false
+  },
+  {
+   "name": "no rules at all: an empty plan",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-11T10:00:00",
+   "rules": [],
+   "expectedRules": [],
+   "expectedPricedByStages": false
+  }
+ ]
+}
