@@ -74,7 +74,7 @@ class JpaDirectoriesTest {
         spots = new JpaSpotDirectory(spotViews, tools.jackson.databind.json.JsonMapper.builder().build());
         owners = new JpaPlateOwnerDirectory(plateViews);
         zones = new JpaZoneDirectory(zoneViews);
-        rules = new JpaZoneRuleDirectory(ruleViews);
+        rules = new JpaZoneRuleDirectory(ruleViews, tools.jackson.databind.json.JsonMapper.builder().build());
         sessions = new JpaActiveSessionDirectory(sessionViews);
     }
 
@@ -266,6 +266,20 @@ class JpaDirectoriesTest {
         assertThat(rule.maxMinutes()).isEqualTo(90);
         assertThat(rule.noParking()).isTrue();
         assertThat(rules.enabledRulesOf("nope")).isEmpty();
+    }
+
+    @Test
+    void dayTypesStagesAndLimitFromOfARuleAreMapped() {
+        jdbc.update("""
+                insert into mapping.zone_rules (zone_id, label, day_types, stages, limit_from, daily_cap)
+                values ('z1', 'Disc', '{WEEKDAY,HOLIDAY}', '[{"minutes":120,"kind":"DISC"},{"minutes":null,"kind":"OVER"}]'::jsonb, 'WINDOW_START', 90)""");
+
+        ZoneRule rule = rules.enabledRulesOf("z1").get(0);
+
+        assertThat(rule.dayTypes()).containsExactlyInAnyOrder(com.parkview.ruleengine.country.DayType.WEEKDAY, com.parkview.ruleengine.country.DayType.HOLIDAY);
+        assertThat(rule.definedMaxMinutes()).isEqualTo(120);
+        assertThat(rule.limitFrom()).isEqualTo(com.parkview.ruleengine.domain.type.LimitFrom.WINDOW_START);
+        assertThat(rule.dailyCap()).isEqualByComparingTo("90");
     }
 
     @Test

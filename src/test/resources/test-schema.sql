@@ -86,6 +86,10 @@ create table mapping.zone_rules (
   price_per_hour   int,
   no_parking       boolean not null default false,
   note             text,
+  day_types        text[],                -- ADR 0044: WEEKDAY|DAY_BEFORE_HOLIDAY|HOLIDAY, null = legacy rule
+  stages           jsonb,                 -- [{minutes, kind, pricePerHour}], null = legacy rule
+  limit_from       text not null default 'ARRIVAL',
+  daily_cap        numeric,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now()
 );

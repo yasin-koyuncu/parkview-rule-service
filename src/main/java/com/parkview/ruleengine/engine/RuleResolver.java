@@ -1,6 +1,8 @@
 package com.parkview.ruleengine.engine;
 
 import com.parkview.ruleengine.client.HolidayCalendar;
+import com.parkview.ruleengine.country.CountryRules;
+import com.parkview.ruleengine.country.CountryRulesRegistry;
 import com.parkview.ruleengine.domain.type.Fuel;
 import com.parkview.ruleengine.domain.value.ZoneInfo;
 import com.parkview.ruleengine.domain.value.ZoneRule;
@@ -8,9 +10,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * Selects the rules that apply to an observation and derives the outcome.
@@ -20,7 +24,9 @@ import java.util.List;
  * (the directory only returns enabled ones), its time window matches (see {@link RuleSchedule}) and its vehicle
  * filter matches. <strong>First match wins per outcome category</strong>: the first applicable rule that sets
  * {@code no_parking}, the first that sets {@code permit_required} and the first that sets {@code max_minutes} decide
- * that category; later rules cannot override it. A rule that only defines categories already decided is skipped
+ * that category; later rules cannot override it. A rule with stages (ADR 0044) always decides the {@code max_minutes} category, with the limit
+ * its stages derive: without a final OVER stage that is "no limit", which lifts the limit of a wider rule. A legacy rule with no limit
+ * (zero or null) does not decide it and cannot lift anything. A rule that only defines categories already decided is skipped
  * without evaluating its window or vehicle filter (so no registry lookup is made for it).
  *
  * <p>A rule with a vehicle filter applies only when the vehicle's code is known and listed ({@code car, mc, bus,
@@ -36,12 +42,15 @@ class RuleResolver {
 
     private final HolidayCalendar holidays;
     private final EngineMetrics metrics;
+    private final CountryRulesRegistry countries;
 
     RuleOutcome resolve(List<ZoneRule> rules, ZoneInfo zone, Instant at, VehicleContext vehicle) {
         if (rules.isEmpty()) {
             return RuleOutcome.NONE;
         }
         var now = at.atZone(zone.timezone());
+        CountryRules country = countries.forCountry(zone.country());
+        Predicate<LocalDate> isHoliday = date -> holidays.isHoliday(zone.country(), date);
         boolean noParkingDecided = false;
         boolean permitDecided = false;
         boolean maxMinutesDecided = false;
@@ -57,7 +66,7 @@ class RuleResolver {
             if (!(decidesNoParking || decidesPermit || decidesMaxMinutes)) {
                 continue;
             }
-            if (!RuleSchedule.applies(rule, now, date -> holidays.isHoliday(zone.country(), date))
+            if (!RuleSchedule.applies(rule, now, isHoliday, date -> country.dayTypeOf(date, isHoliday))
                     || !vehicleMatches(rule, vehicle)) {
                 continue;
             }

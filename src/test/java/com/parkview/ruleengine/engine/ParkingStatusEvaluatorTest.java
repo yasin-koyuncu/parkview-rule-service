@@ -50,7 +50,7 @@ class ParkingStatusEvaluatorTest {
         var countries = new CountryRulesRegistry(List.of(new SwedishRules(), generic), generic);
         var properties = new RuleEngineProperties(0.85, 0.90, 0.5, 10, 30, 5, 5, 10,
                 java.util.Map.of(), 60000, 20, 15, 120, 60000, 10, 5, 15, 600, 6, 60, false, Duration.ofMinutes(15), 90);
-        evaluator = new ParkingStatusEvaluator(new RuleResolver(holidays, new EngineMetrics(new SimpleMeterRegistry())),
+        evaluator = new ParkingStatusEvaluator(new RuleResolver(holidays, new EngineMetrics(new SimpleMeterRegistry()), countries),
                 permits, vehicles, holidays, countries, properties);
         when(vehicles.lookup(anyString(), anyString())).thenReturn(Optional.empty());
         when(permits.holdsAll(anyString(), anyString(), any(Place.class), any(), any())).thenReturn(true);
@@ -223,5 +223,51 @@ class ParkingStatusEvaluatorTest {
         status(List.of(rule().maxMinutes(60).build()), OPEN_ZONE, 20, MONDAY_10);
 
         verify(permits, never()).holdsAll(anyString(), anyString(), any(Place.class), any(), any());
+    }
+
+    // ---- day types and stages (ADR 0044) ------------------------------------------------------
+
+    private static ZoneRule stageRule(java.util.Set<DayType> dayTypes, List<com.parkview.ruleengine.domain.value.RuleStage> stages,
+                                      com.parkview.ruleengine.domain.type.LimitFrom limitFrom) {
+        return new ZoneRule(UUID.randomUUID(), "zone-1", "Disc", 100, List.of(), null, java.util.Set.of(1, 2, 3, 4, 5, 6, 7),
+                java.time.LocalTime.of(8, 0), java.time.LocalTime.of(18, 0), true, null, false, dayTypes, stages, limitFrom, null);
+    }
+
+    private static List<com.parkview.ruleengine.domain.value.RuleStage> discThenOver(int minutes) {
+        return List.of(new com.parkview.ruleengine.domain.value.RuleStage(minutes, com.parkview.ruleengine.domain.value.RuleStage.Kind.DISC, null),
+                new com.parkview.ruleengine.domain.value.RuleStage(null, com.parkview.ruleengine.domain.value.RuleStage.Kind.OVER, null));
+    }
+
+    @Test
+    void aRuleWithDayTypesOnlyAppliesOnThoseDays() {
+        ZoneRule weekdayDisc = stageRule(java.util.Set.of(DayType.WEEKDAY), discThenOver(120), null);
+        Instant saturday = Instant.parse("2026-10-10T08:00:00Z");
+
+        assertThat(status(List.of(weekdayDisc), OPEN_ZONE, null, MONDAY_10).maxMinutes()).isEqualTo(120);
+        assertThat(status(List.of(weekdayDisc), OPEN_ZONE, null, saturday).maxMinutes()).isNull();
+    }
+
+    @Test
+    void aRuleWithStagesAndNoOverLiftsTheLimitOfThePlace() {
+        List<com.parkview.ruleengine.domain.value.RuleStage> free = List.of(
+                new com.parkview.ruleengine.domain.value.RuleStage(null, com.parkview.ruleengine.domain.value.RuleStage.Kind.FREE, null));
+
+        ParkingStatus s = status(List.of(stageRule(java.util.Set.of(DayType.WEEKDAY), free, null)), zoneWithLimit(60), null, MONDAY_10);
+
+        assertThat(s.maxMinutes()).isNull();
+        assertThat(s.mode()).isEqualTo(ParkingMode.FREE);
+    }
+
+    @Test
+    void aLimitCountedFromTheWindowStartEndsALimitAfterTheWindowOpened() {
+        ZoneRule rule = stageRule(java.util.Set.of(DayType.WEEKDAY), discThenOver(120), com.parkview.ruleengine.domain.type.LimitFrom.WINDOW_START);
+        Instant arrivedBeforeTheWindow = Instant.parse("2026-10-12T04:00:00Z"); // 06:00 Stockholm, the window opens at 08:00 (06:00Z)
+        Instant arrivedAfterTheWindowOpened = Instant.parse("2026-10-12T07:00:00Z"); // 09:00 Stockholm
+
+        ParkingStatus early = evaluator.evaluate(subject(arrivedBeforeTheWindow), List.of(rule), OPEN_ZONE, null, MONDAY_10);
+        ParkingStatus late = evaluator.evaluate(subject(arrivedAfterTheWindowOpened), List.of(rule), OPEN_ZONE, null, MONDAY_10);
+
+        assertThat(early.limitAt()).isEqualTo(Instant.parse("2026-10-12T08:00:00Z"));
+        assertThat(late.limitAt()).isEqualTo(Instant.parse("2026-10-12T09:00:00Z"));
     }
 }

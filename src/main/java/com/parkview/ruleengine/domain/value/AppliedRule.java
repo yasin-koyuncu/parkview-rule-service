@@ -1,7 +1,9 @@
 package com.parkview.ruleengine.domain.value;
 
+import com.parkview.ruleengine.domain.type.LimitFrom;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import java.math.BigDecimal;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -20,6 +22,11 @@ import java.util.UUID;
  * @param weekdays   ISO weekdays, 1 Monday to 7 Sunday, sorted
  * @param startTime  {@code HH:mm}, inclusive
  * @param endTime    {@code HH:mm}, exclusive; before the start the window crosses midnight, equal to it means the whole day
+ * @param dayTypes   {@code WEEKDAY}, {@code DAY_BEFORE_HOLIDAY}, {@code HOLIDAY} (sorted) when the rule has day types (ADR 0044), else null;
+ *                   {@code appliesHolidays} did not count then
+ * @param stages     the stages of the rule, null for a legacy rule; {@code maxMinutes} is then the limit they derive
+ * @param limitFrom  {@code ARRIVAL} or {@code WINDOW_START}: from when the limit counted
+ * @param dailyCap   the most a day can cost, null when none (not used yet)
  */
 @Schema(description = "A rule as it was when it decided the violation; a copy, not a reference")
 public record AppliedRule(
@@ -36,7 +43,19 @@ public record AppliedRule(
         @Schema(example = "18:00") String endTime,
         boolean appliesHolidays,
         Integer maxMinutes,
-        boolean noParking) {
+        boolean noParking,
+        List<String> dayTypes,
+        List<RuleStage> stages,
+        @Schema(allowableValues = {"ARRIVAL", "WINDOW_START"}) String limitFrom,
+        BigDecimal dailyCap) {
+
+    /** A rule without day types and stages, as it was frozen before ADR 0044. */
+    public AppliedRule(UUID ruleId, String role, String scope, String zoneId, String label, int priority, List<String> vehicleTypes,
+                       String permitRequired, List<Integer> weekdays, String startTime, String endTime, boolean appliesHolidays,
+                       Integer maxMinutes, boolean noParking) {
+        this(ruleId, role, scope, zoneId, label, priority, vehicleTypes, permitRequired, weekdays, startTime, endTime, appliesHolidays,
+                maxMinutes, noParking, null, null, null, null);
+    }
 
     public static final String NO_PARKING = "no_parking";
     public static final String PERMIT = "permit";
@@ -47,7 +66,20 @@ public record AppliedRule(
     public static AppliedRule of(ZoneRule rule, String role) {
         return new AppliedRule(rule.id(), role, rule.isSiteRule() ? "site" : "zone", rule.zoneId(), rule.label(), rule.priority(),
                 List.copyOf(rule.vehicleTypes()), rule.permitRequired(), rule.weekdays().stream().sorted().toList(),
-                time(rule.start()), time(rule.end()), rule.appliesHolidays(), rule.maxMinutes(), rule.noParking());
+                time(rule.start()), time(rule.end()), rule.appliesHolidays(), maxMinutes(rule), rule.noParking(),
+                rule.dayTypes() == null ? null : rule.dayTypes().stream().map(Enum::name).sorted().toList(), rule.stages(),
+                limitFrom(rule), rule.dailyCap());
+    }
+
+    /** Null for a rule as it was before ADR 0044 (no day types, no stages, counted from arrival), so its frozen form does not change. */
+    private static String limitFrom(ZoneRule rule) {
+        boolean plain = rule.dayTypes() == null && rule.stages() == null && rule.limitFrom() == LimitFrom.ARRIVAL;
+        return plain ? null : rule.limitFrom().name();
+    }
+
+    /** The limit the stages derive when the rule has stages, else the column. */
+    private static Integer maxMinutes(ZoneRule rule) {
+        return rule.stages() == null ? rule.maxMinutes() : RuleStage.derivedLimit(rule.stages());
     }
 
     private static String time(LocalTime value) {

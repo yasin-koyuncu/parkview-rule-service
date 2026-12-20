@@ -42,7 +42,7 @@ class RuleResolverTest {
 
     @BeforeEach
     void setUp() {
-        resolver = new RuleResolver(holidays, new EngineMetrics(registry));
+        resolver = new RuleResolver(holidays, new EngineMetrics(registry), new com.parkview.ruleengine.country.CountryRulesRegistry(java.util.List.of(new com.parkview.ruleengine.country.SwedishRules()), new com.parkview.ruleengine.country.GenericRules()));
         when(directory.lookup(anyString(), anyString())).thenReturn(Optional.empty());
     }
 

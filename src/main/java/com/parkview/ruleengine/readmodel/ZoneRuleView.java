@@ -12,6 +12,7 @@ import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
@@ -23,6 +24,8 @@ import java.util.UUID;
  * <p>The two time columns are read as text ({@code HH:mm:ss}) and parsed by the adapter: mapping a {@code time} column to {@code LocalTime} goes through
  * {@code java.sql.Time}, which together with {@code hibernate.jdbc.time_zone=UTC} shifts the value by the UTC offset of
  * the JVM default zone (22:00 became 23:00 on a Stockholm host).
+ * The last four columns (ADR 0044) are {@code day_types} ({@code text[]}, null for a legacy rule), {@code stages} ({@code jsonb}, read as
+ * text and parsed by the adapter, null for a legacy rule), {@code limit_from} and {@code daily_cap}.
  * Maps just the columns used (not the price); never written by this service and never created by its Liquibase changelog.
  */
 @Entity
@@ -77,6 +80,22 @@ public class ZoneRuleView {
 
     @Column(name = "no_parking")
     private boolean noParking;
+
+    /** {@code WEEKDAY}, {@code DAY_BEFORE_HOLIDAY}, {@code HOLIDAY}; null for a legacy rule. */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "day_types", columnDefinition = "text[]")
+    private String[] dayTypes;
+
+    /** The stages as JSON text ({@code [{"minutes":120,"kind":"DISC"},{"minutes":null,"kind":"OVER"}]}); null for a legacy rule. */
+    @Formula("cast(stages as text)")
+    private String stages;
+
+    /** {@code ARRIVAL} or {@code WINDOW_START}. */
+    @Column(name = "limit_from")
+    private String limitFrom;
+
+    @Column(name = "daily_cap")
+    private BigDecimal dailyCap;
 
     @Override
     public boolean equals(Object o) {

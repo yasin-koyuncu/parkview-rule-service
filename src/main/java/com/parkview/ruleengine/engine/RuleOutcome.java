@@ -9,7 +9,8 @@ import java.util.List;
  *
  * @param noParking      an applicable rule forbids parking
  * @param permitRequired permit type demanded by the deciding rule, null when no rule demands one
- * @param maxMinutes     stay limit of the deciding rule, zero when no rule defines one
+ * @param maxMinutes     stay limit of the deciding rule, zero when no rule defines one or the deciding rule (one with stages) says "no limit"
+ *                       (tell the two apart with {@link #maxMinutesDecided()})
  * @param decidingRules  the rules that decided at least one category, in evaluation order (for the explanation of a fine)
  */
 record RuleOutcome(boolean noParking, String permitRequired, int maxMinutes, List<ZoneRule> decidingRules) {
@@ -24,6 +25,11 @@ record RuleOutcome(boolean noParking, String permitRequired, int maxMinutes, Lis
     /** The rule that demands the permit, null when none does. */
     ZoneRule permitRule() {
         return decidingRules.stream().filter(ZoneRule::definesPermit).findFirst().orElse(null);
+    }
+
+    /** Whether a rule decided the stay limit, also with "no limit": then the limit of the spot and of the zone do not apply. */
+    boolean maxMinutesDecided() {
+        return maxMinutesRule() != null;
     }
 
     /** The rule that sets the stay limit, null when none does. */
