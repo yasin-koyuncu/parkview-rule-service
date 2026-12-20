@@ -6,6 +6,7 @@ import com.parkview.ruleengine.client.VehicleDirectory;
 import com.parkview.ruleengine.config.RuleEngineProperties;
 import com.parkview.ruleengine.country.CountryRules;
 import com.parkview.ruleengine.country.CountryRulesRegistry;
+import com.parkview.ruleengine.domain.type.LimitFrom;
 import com.parkview.ruleengine.domain.value.ZoneInfo;
 import com.parkview.ruleengine.domain.value.ZoneRule;
 import lombok.RequiredArgsConstructor;
@@ -67,14 +68,22 @@ public class ParkingStatusEvaluator {
         CountryRules country = countries.forCountry(place.country());
         var dayType = country.dayTypeOf(now.atZone(place.timezone()).toLocalDate(), date -> holidays.isHoliday(place.country(), date));
         Integer limit = current.limitMinutes() > 0 ? current.limitMinutes() : null;
-        Instant limitAt = limit == null ? null : subject.startedAt().plus(Duration.ofMinutes(limit));
+        Instant counted = current.windowStart() != null && current.windowStart().isAfter(subject.startedAt()) ? current.windowStart() : subject.startedAt();
+        Instant limitAt = limit == null ? null : counted.plus(Duration.ofMinutes(limit));
         boolean free = free(pricePerHour);
         return new ParkingStatus(subject.sessionId(), current.mode(), dayType, free ? null : pricePerHour, limit, current.permit(),
                 current.ruleLabel(), limitAt, null, null, next);
     }
 
-    /** What applies at one moment. */
-    private record Snapshot(ParkingMode mode, int limitMinutes, String permit, String ruleLabel) {
+    /**
+     * What applies at one moment. {@code windowStart} is the start of the window of the limit rule when that counts its limit from the window
+     * start ({@code limit_from = WINDOW_START}), else null: the limit then counts from the later of this and the start of the session.
+     */
+    private record Snapshot(ParkingMode mode, int limitMinutes, String permit, String ruleLabel, Instant windowStart) {
+        Snapshot(ParkingMode mode, int limitMinutes, String permit, String ruleLabel) {
+            this(mode, limitMinutes, permit, ruleLabel, null);
+        }
+
         boolean sameAs(Snapshot other) {
             return mode == other.mode && limitMinutes == other.limitMinutes;
         }
@@ -83,7 +92,8 @@ public class ParkingStatusEvaluator {
     private Snapshot snapshot(List<ZoneRule> rules, ZoneInfo place, Instant at, VehicleContext vehicle, Subject subject, Integer pricePerHour,
                               Instant permitCheckedAt, Map<String, Boolean> holds) {
         RuleOutcome outcome = resolver.resolve(rules, place, at, vehicle);
-        int limit = outcome.maxMinutes() > 0 ? outcome.maxMinutes() : place.maxMinutes();
+        // a rule with stages and no OVER stage decides "no limit", which also lifts the limit of the place
+        int limit = outcome.maxMinutesDecided() ? outcome.maxMinutes() : place.maxMinutes();
         if (outcome.noParking() || !place.allowsParking()) {
             ZoneRule rule = outcome.noParkingRule();
             return new Snapshot(ParkingMode.PROHIBITED, 0, null, rule == null ? null : rule.label());
@@ -98,10 +108,12 @@ public class ParkingStatusEvaluator {
         }
         ZoneRule limitRule = outcome.maxMinutesRule();
         String label = limitRule == null ? null : limitRule.label();
+        Instant windowStart = limit > 0 && limitRule != null && limitRule.limitFrom() == LimitFrom.WINDOW_START
+                ? RuleSchedule.windowStart(limitRule, at.atZone(place.timezone())) : null;
         if (free(pricePerHour)) {
-            return new Snapshot(limit > 0 ? ParkingMode.FREE_TIMED : ParkingMode.FREE, limit, null, label);
+            return new Snapshot(limit > 0 ? ParkingMode.FREE_TIMED : ParkingMode.FREE, limit, null, label, windowStart);
         }
-        return new Snapshot(ParkingMode.PAID, limit, null, label);
+        return new Snapshot(ParkingMode.PAID, limit, null, label, windowStart);
     }
 
     private ParkingStatus.Change nextChange(List<ZoneRule> rules, ZoneInfo place, Instant now, VehicleContext vehicle, Subject subject,

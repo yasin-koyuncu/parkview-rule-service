@@ -68,7 +68,7 @@ class ViolationEvaluatorTest {
     private void build(RuleEngineProperties props) {
         properties = props;
         EngineMetrics metrics = new EngineMetrics(registry);
-        evaluator = new ViolationEvaluator(ruleCache, new RuleResolver(holidays, metrics), permits, sessions, vehicles,
+        evaluator = new ViolationEvaluator(ruleCache, new RuleResolver(holidays, metrics, new com.parkview.ruleengine.country.CountryRulesRegistry(java.util.List.of(new com.parkview.ruleengine.country.SwedishRules()), new com.parkview.ruleengine.country.GenericRules())), permits, sessions, vehicles,
                 props, metrics);
     }
 

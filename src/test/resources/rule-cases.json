@@ -1,0 +1,86 @@
+{
+  "_comment": "Parking rules with day types and stages (ADR 0044): rule-service (RuleSchedule, RuleResolver, ViolationEvaluator) and mapping-service (validation of stages) are both tested against this table. Keep the copies identical (parkview-e2e contracts/, rule-service src/test/resources/, mapping-service src/test/resources/). All times are LOCAL time in the zone below (winter time, UTC+1, in December). A rule that is not given 'weekdays' has all seven (1 = Monday ... 7 = Sunday); one with dayTypes null is a legacy rule (weekdays + appliesHolidays). Prices are major units, not used by stage 1 (stored for the pricing of stage 2).",
+  "zone": "Europe/Stockholm",
+  "country": "SE",
+  "holidays": ["2026-12-25", "2026-12-26", "2027-01-01", "2027-01-06"],
+
+  "dayTypeCases": [
+    { "date": "2026-12-11", "expected": "WEEKDAY", "note": "Friday" },
+    { "date": "2026-12-12", "expected": "DAY_BEFORE_HOLIDAY", "note": "Saturday: the day before a Sunday" },
+    { "date": "2026-12-13", "expected": "HOLIDAY", "note": "Sunday" },
+    { "date": "2026-12-14", "expected": "WEEKDAY", "note": "Monday" },
+    { "date": "2026-12-24", "expected": "DAY_BEFORE_HOLIDAY", "note": "Christmas Eve is a Thursday; the next day is a public holiday" },
+    { "date": "2026-12-25", "expected": "HOLIDAY", "note": "public holiday on a Friday" },
+    { "date": "2026-12-26", "expected": "HOLIDAY", "note": "a public holiday on a Saturday is a HOLIDAY, not a day before one" },
+    { "date": "2026-12-30", "expected": "WEEKDAY", "note": "Wednesday" },
+    { "date": "2026-12-31", "expected": "DAY_BEFORE_HOLIDAY", "note": "New Year's Eve, Thursday" },
+    { "date": "2027-01-01", "expected": "HOLIDAY", "note": "New Year's Day, Friday" },
+    { "date": "2027-01-05", "expected": "DAY_BEFORE_HOLIDAY", "note": "Tuesday before Epiphany (a holiday on Wednesday)" }
+  ],
+
+  "windowCases": [
+    { "name": "weekday rule: Friday morning applies", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00" }, "at": "2026-12-11T10:00", "applies": true },
+    { "name": "weekday rule: the start is inclusive", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00" }, "at": "2026-12-14T08:00", "applies": true },
+    { "name": "weekday rule: the end is exclusive", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00" }, "at": "2026-12-14T18:00", "applies": false },
+    { "name": "weekday rule: after the window", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00" }, "at": "2026-12-11T19:00", "applies": false },
+    { "name": "weekday rule: not on a Saturday (day before a holiday)", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00" }, "at": "2026-12-12T10:00", "applies": false },
+    { "name": "weekday rule: not on Christmas Eve", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00" }, "at": "2026-12-24T10:00", "applies": false },
+    { "name": "day-before-holiday rule: Saturday morning", "rule": { "dayTypes": ["DAY_BEFORE_HOLIDAY"], "startTime": "08:00", "endTime": "14:00" }, "at": "2026-12-12T09:00", "applies": true },
+    { "name": "day-before-holiday rule: Saturday afternoon is outside", "rule": { "dayTypes": ["DAY_BEFORE_HOLIDAY"], "startTime": "08:00", "endTime": "14:00" }, "at": "2026-12-12T15:00", "applies": false },
+    { "name": "day-before-holiday rule: a Friday is a weekday", "rule": { "dayTypes": ["DAY_BEFORE_HOLIDAY"], "startTime": "08:00", "endTime": "14:00" }, "at": "2026-12-11T09:00", "applies": false },
+    { "name": "day-before-holiday rule: Christmas Eve on a Thursday", "rule": { "dayTypes": ["DAY_BEFORE_HOLIDAY"], "startTime": "08:00", "endTime": "14:00" }, "at": "2026-12-24T09:00", "applies": true },
+    { "name": "holiday rule, all day: Sunday night", "rule": { "dayTypes": ["HOLIDAY"], "startTime": "00:00", "endTime": "00:00" }, "at": "2026-12-13T03:00", "applies": true },
+    { "name": "holiday rule, all day: Christmas Day on a Friday", "rule": { "dayTypes": ["HOLIDAY"], "startTime": "00:00", "endTime": "00:00" }, "at": "2026-12-25T12:00", "applies": true },
+    { "name": "holiday rule, all day: not on a Monday", "rule": { "dayTypes": ["HOLIDAY"], "startTime": "00:00", "endTime": "00:00" }, "at": "2026-12-14T12:00", "applies": false },
+    { "name": "several day types in one rule", "rule": { "dayTypes": ["DAY_BEFORE_HOLIDAY", "HOLIDAY"], "startTime": "00:00", "endTime": "00:00" }, "at": "2026-12-12T12:00", "applies": true },
+    { "name": "day type and weekday together: only Tuesdays", "rule": { "dayTypes": ["WEEKDAY"], "weekdays": [2], "startTime": "00:00", "endTime": "00:00" }, "at": "2026-12-15T12:00", "applies": true },
+    { "name": "day type and weekday together: a Wednesday is out", "rule": { "dayTypes": ["WEEKDAY"], "weekdays": [2], "startTime": "00:00", "endTime": "00:00" }, "at": "2026-12-16T12:00", "applies": false },
+    { "name": "night window across midnight: the evening part, a Friday", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "22:00", "endTime": "06:00" }, "at": "2026-12-11T23:00", "applies": true },
+    { "name": "night window across midnight: the morning part belongs to the day it started (Friday)", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "22:00", "endTime": "06:00" }, "at": "2026-12-12T02:00", "applies": true },
+    { "name": "night window across midnight: Saturday evening is not a weekday", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "22:00", "endTime": "06:00" }, "at": "2026-12-12T23:00", "applies": false },
+    { "name": "night window across midnight: Sunday morning started on a Saturday", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "22:00", "endTime": "06:00" }, "at": "2026-12-13T02:00", "applies": false },
+    { "name": "legacy rule: Friday 10:00", "rule": { "dayTypes": null, "weekdays": [1, 2, 3, 4, 5], "startTime": "08:00", "endTime": "18:00", "appliesHolidays": false }, "at": "2026-12-11T10:00", "applies": true },
+    { "name": "legacy rule: a public holiday on a Friday, appliesHolidays false", "rule": { "dayTypes": null, "weekdays": [1, 2, 3, 4, 5], "startTime": "08:00", "endTime": "18:00", "appliesHolidays": false }, "at": "2026-12-25T10:00", "applies": false },
+    { "name": "legacy rule: a public holiday on a Friday, appliesHolidays true", "rule": { "dayTypes": null, "weekdays": [1, 2, 3, 4, 5], "startTime": "08:00", "endTime": "18:00", "appliesHolidays": true }, "at": "2026-12-25T10:00", "applies": true },
+    { "name": "legacy rule is unchanged: Saturday is not in its weekdays", "rule": { "dayTypes": null, "weekdays": [1, 2, 3, 4, 5], "startTime": "08:00", "endTime": "18:00", "appliesHolidays": true }, "at": "2026-12-12T10:00", "applies": false }
+  ],
+
+  "stageCases": [
+    { "name": "disc two hours, then a fee: no limit, the rule still decides the stay", "stages": [ { "minutes": 120, "kind": "DISC" }, { "minutes": null, "kind": "FEE", "pricePerHour": 15 } ], "valid": true, "limitMinutes": null, "decidesStay": true },
+    { "name": "disc two hours, then not allowed: a limit of 120", "stages": [ { "minutes": 120, "kind": "DISC" }, { "minutes": null, "kind": "OVER" } ], "valid": true, "limitMinutes": 120, "decidesStay": true },
+    { "name": "free 30 minutes, disc to 120, then not allowed", "stages": [ { "minutes": 30, "kind": "FREE" }, { "minutes": 90, "kind": "DISC" }, { "minutes": null, "kind": "OVER" } ], "valid": true, "limitMinutes": 120, "decidesStay": true },
+    { "name": "free without a time limit lifts a limit of a wider rule", "stages": [ { "minutes": null, "kind": "FREE" } ], "valid": true, "limitMinutes": null, "decidesStay": true },
+    { "name": "a fee without a limit", "stages": [ { "minutes": null, "kind": "FEE", "pricePerHour": 20 } ], "valid": true, "limitMinutes": null, "decidesStay": true },
+    { "name": "no stages (legacy): the rule decides the stay only with max minutes", "stages": null, "valid": true, "limitMinutes": null, "decidesStay": false },
+    { "name": "empty list is not allowed", "stages": [], "valid": false },
+    { "name": "only the last stage may have no length", "stages": [ { "minutes": null, "kind": "FREE" }, { "minutes": 60, "kind": "FEE", "pricePerHour": 10 } ], "valid": false },
+    { "name": "the last stage must have no length", "stages": [ { "minutes": 120, "kind": "DISC" } ], "valid": false },
+    { "name": "a fee stage needs a price", "stages": [ { "minutes": null, "kind": "FEE" } ], "valid": false },
+    { "name": "a price is only for a fee stage", "stages": [ { "minutes": null, "kind": "FREE", "pricePerHour": 5 } ], "valid": false },
+    { "name": "a price may not be negative", "stages": [ { "minutes": null, "kind": "FEE", "pricePerHour": -1 } ], "valid": false },
+    { "name": "OVER may only be the last stage", "stages": [ { "minutes": 60, "kind": "OVER" }, { "minutes": null, "kind": "FREE" } ], "valid": false },
+    { "name": "a length of zero is not allowed", "stages": [ { "minutes": 0, "kind": "FREE" }, { "minutes": null, "kind": "FREE" } ], "valid": false },
+    { "name": "the limit may not pass seven days (10080 minutes)", "stages": [ { "minutes": 10081, "kind": "DISC" }, { "minutes": null, "kind": "OVER" } ], "valid": false },
+    { "name": "seven days exactly is allowed", "stages": [ { "minutes": 10080, "kind": "DISC" }, { "minutes": null, "kind": "OVER" } ], "valid": true, "limitMinutes": 10080, "decidesStay": true },
+    { "name": "an unknown kind is not allowed", "stages": [ { "minutes": null, "kind": "TICKET" } ], "valid": false },
+    { "name": "at most eight stages", "stages": [ { "minutes": 1, "kind": "FREE" }, { "minutes": 1, "kind": "FREE" }, { "minutes": 1, "kind": "FREE" }, { "minutes": 1, "kind": "FREE" }, { "minutes": 1, "kind": "FREE" }, { "minutes": 1, "kind": "FREE" }, { "minutes": 1, "kind": "FREE" }, { "minutes": 1, "kind": "FREE" }, { "minutes": null, "kind": "OVER" } ], "valid": false }
+  ],
+
+  "overstayCases": [
+    { "name": "from arrival: in at 07:00, 09:30 is 150 minutes, over a limit of 120", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "maxMinutes": 120, "limitFrom": "ARRIVAL" }, "arrived": "2026-12-11T07:00", "observed": "2026-12-11T09:30", "overstay": true },
+    { "name": "from window start: in at 07:00, at 09:30 only 90 minutes of the window have passed", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "maxMinutes": 120, "limitFrom": "WINDOW_START" }, "arrived": "2026-12-11T07:00", "observed": "2026-12-11T09:30", "overstay": false },
+    { "name": "from window start: in at 07:00, at 10:05 it is 125 minutes of the window", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "maxMinutes": 120, "limitFrom": "WINDOW_START" }, "arrived": "2026-12-11T07:00", "observed": "2026-12-11T10:05", "overstay": true },
+    { "name": "from window start: in after the window opened counts from arrival (115 minutes)", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "maxMinutes": 120, "limitFrom": "WINDOW_START" }, "arrived": "2026-12-11T08:30", "observed": "2026-12-11T10:25", "overstay": false },
+    { "name": "from window start: in after the window opened counts from arrival (125 minutes)", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "maxMinutes": 120, "limitFrom": "WINDOW_START" }, "arrived": "2026-12-11T08:30", "observed": "2026-12-11T10:35", "overstay": true },
+    { "name": "from window start: parked over the night, only the window of the day counts", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "maxMinutes": 120, "limitFrom": "WINDOW_START" }, "arrived": "2026-12-10T17:00", "observed": "2026-12-11T09:00", "overstay": false },
+    { "name": "from arrival: parked over the night is over the limit", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "maxMinutes": 120, "limitFrom": "ARRIVAL" }, "arrived": "2026-12-10T17:00", "observed": "2026-12-11T09:00", "overstay": true },
+    { "name": "the limit of a stage list is the same as max minutes", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "stages": [ { "minutes": 120, "kind": "DISC" }, { "minutes": null, "kind": "OVER" } ], "limitFrom": "ARRIVAL" }, "arrived": "2026-12-11T09:00", "observed": "2026-12-11T11:05", "overstay": true },
+    { "name": "disc then a fee is never an overstay", "rule": { "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "stages": [ { "minutes": 120, "kind": "DISC" }, { "minutes": null, "kind": "FEE", "pricePerHour": 15 } ], "limitFrom": "ARRIVAL" }, "arrived": "2026-12-11T09:00", "observed": "2026-12-11T15:00", "overstay": false }
+  ],
+
+  "resolveCases": [
+    { "name": "a rule with stages and no OVER lifts the limit of a wider rule of the site", "rules": [ { "id": "site-2h", "level": "SITE", "priority": 100, "dayTypes": null, "weekdays": [1, 2, 3, 4, 5, 6, 7], "startTime": "00:00", "endTime": "00:00", "maxMinutes": 120 }, { "id": "zone-free", "level": "ZONE", "priority": 100, "dayTypes": ["WEEKDAY"], "startTime": "00:00", "endTime": "00:00", "stages": [ { "minutes": null, "kind": "FREE" } ] } ], "at": "2026-12-11T10:00", "expectedLimitMinutes": null, "decidedBy": "zone-free" },
+    { "name": "the wider rule still decides where the narrow rule does not apply (a Saturday)", "rules": [ { "id": "site-2h", "level": "SITE", "priority": 100, "dayTypes": null, "weekdays": [1, 2, 3, 4, 5, 6, 7], "startTime": "00:00", "endTime": "00:00", "maxMinutes": 120 }, { "id": "zone-free", "level": "ZONE", "priority": 100, "dayTypes": ["WEEKDAY"], "startTime": "00:00", "endTime": "00:00", "stages": [ { "minutes": null, "kind": "FREE" } ] } ], "at": "2026-12-12T10:00", "expectedLimitMinutes": 120, "decidedBy": "site-2h" },
+    { "name": "a higher priority number loses: the lower number decides", "rules": [ { "id": "a", "level": "ZONE", "priority": 50, "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "stages": [ { "minutes": 60, "kind": "DISC" }, { "minutes": null, "kind": "OVER" } ] }, { "id": "b", "level": "ZONE", "priority": 100, "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "stages": [ { "minutes": 240, "kind": "DISC" }, { "minutes": null, "kind": "OVER" } ] } ], "at": "2026-12-11T10:00", "expectedLimitMinutes": 60, "decidedBy": "a" }
+  ]
+}

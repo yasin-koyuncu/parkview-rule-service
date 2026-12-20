@@ -5,6 +5,7 @@ import com.parkview.ruleengine.client.ActiveSessionDirectory;
 import com.parkview.ruleengine.client.VehicleDirectory;
 import com.parkview.ruleengine.config.RuleEngineProperties;
 import com.parkview.ruleengine.domain.type.Fuel;
+import com.parkview.ruleengine.domain.type.LimitFrom;
 import com.parkview.ruleengine.domain.value.ParkingSpot;
 import com.parkview.ruleengine.domain.type.ViolationType;
 import com.parkview.ruleengine.domain.value.ZoneRule;
@@ -125,12 +126,28 @@ public class ViolationEvaluator {
                     Plates.mask(observation.plate()), observation.spot().siteId(), observation.spot().zoneId());
             return false;
         }
-        return Duration.between(started.get(), observation.at()).compareTo(Duration.ofMinutes(limit)) > 0;
+        return Duration.between(countedFrom(observation, outcome, started.get()), observation.at()).compareTo(Duration.ofMinutes(limit)) > 0;
     }
 
-    /** Deciding rule's limit, else the spot's own (timed and loading spots), else the zone's or site's; zero means unlimited. */
+    /**
+     * From when the stay counts against the limit: the start of the session, except for a deciding rule with {@code limit_from =
+     * WINDOW_START}, where it is the later of that and the start of the window occurrence the observation is in (ADR 0044).
+     */
+    private static Instant countedFrom(Observation observation, RuleOutcome outcome, Instant sessionStart) {
+        ZoneRule limitRule = outcome.maxMinutesRule();
+        if (limitRule == null || limitRule.limitFrom() != LimitFrom.WINDOW_START) {
+            return sessionStart;
+        }
+        Instant windowStart = RuleSchedule.windowStart(limitRule, observation.at().atZone(observation.zone().timezone()));
+        return windowStart != null && windowStart.isAfter(sessionStart) ? windowStart : sessionStart;
+    }
+
+    /**
+     * Deciding rule's limit, else the spot's own (timed and loading spots), else the zone's or site's; zero means unlimited. A deciding rule
+     * with stages and no OVER stage decides "no limit" and so also lifts the limit of the spot and of the zone.
+     */
     private static int effectiveLimitMinutes(Observation observation, RuleOutcome outcome) {
-        if (outcome.maxMinutes() > 0) {
+        if (outcome.maxMinutesDecided()) {
             return outcome.maxMinutes();
         }
         if (observation.spot().ownMaxMinutes() > 0) {

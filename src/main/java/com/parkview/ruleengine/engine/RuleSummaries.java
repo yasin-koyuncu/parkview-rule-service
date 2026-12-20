@@ -86,7 +86,10 @@ final class RuleSummaries {
             text.append(" \"").append(rule.label().trim()).append('"');
         }
         text.append(" (").append(days(rule.weekdays())).append(' ').append(window(rule.start(), rule.end()));
-        if (!rule.appliesHolidays()) {
+        if (rule.dayTypes() != null) {
+            text.append(", day types: ").append(rule.dayTypes().stream().sorted().map(t -> t.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '))
+                    .collect(java.util.stream.Collectors.joining(", ")));
+        } else if (!rule.appliesHolidays()) {
             text.append(", public holidays excluded");
         }
         if (!rule.vehicleTypes().isEmpty()) {
