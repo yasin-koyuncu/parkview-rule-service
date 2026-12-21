@@ -201,6 +201,27 @@ class ReadModelsTest {
     }
 
     @Test
+    void zoneRuleViewReadsValidityDatesAsTextAndTheSeasonAsMonthAndDay() {
+        jdbc.update("""
+                insert into mapping.zone_rules (zone_id, label, valid_from, valid_to, season_from, season_to)
+                values ('z1', 'Winter', '2026-12-28', '2027-03-31', '11-01', '03-31')""");
+        jdbc.update("insert into mapping.zone_rules (zone_id, label) values ('z1', 'Always')");
+
+        List<ZoneRuleView> found = zoneRules.findByZoneIdAndEnabledTrue("z1");
+
+        ZoneRuleView winter = found.stream().filter(r -> r.getLabel().equals("Winter")).findFirst().orElseThrow();
+        assertThat(winter.getValidFrom()).isEqualTo("2026-12-28");
+        assertThat(winter.getValidTo()).isEqualTo("2027-03-31");
+        assertThat(winter.getSeasonFrom()).isEqualTo("11-01");
+        assertThat(winter.getSeasonTo()).isEqualTo("03-31");
+        ZoneRuleView always = found.stream().filter(r -> r.getLabel().equals("Always")).findFirst().orElseThrow();
+        assertThat(always.getValidFrom()).isNull();
+        assertThat(always.getValidTo()).isNull();
+        assertThat(always.getSeasonFrom()).isNull();
+        assertThat(always.getSeasonTo()).isNull();
+    }
+
+    @Test
     void sessionViewFindsTheNewestActiveSessionOfAPlateInAZone() {
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at, ended_at) values ('ABC123', 'z1', '2026-10-12T06:00:00Z', '2026-10-12T07:00:00Z')");
         jdbc.update("insert into sessions.sessions (plate, zone_id, started_at) values ('ABC123', 'z1', '2026-10-12T08:00:00Z')");

@@ -92,10 +92,29 @@ final class RuleSummaries {
         } else if (!rule.appliesHolidays()) {
             text.append(", public holidays excluded");
         }
+        validity(rule, text);
         if (!rule.vehicleTypes().isEmpty()) {
             text.append(", vehicles: ").append(String.join(", ", rule.vehicleTypes()));
         }
         return text.append(')').toString();
+    }
+
+    /** {@code , valid 2026-12-28 to 2027-03-31, season 11-01 to 03-31} (ADR 0047); nothing for a rule without dates and season. */
+    private static void validity(ZoneRule rule, StringBuilder text) {
+        if (rule.validFrom() != null && rule.validTo() != null) {
+            text.append(", valid ").append(rule.validFrom()).append(" to ").append(rule.validTo());
+        } else if (rule.validFrom() != null) {
+            text.append(", valid from ").append(rule.validFrom());
+        } else if (rule.validTo() != null) {
+            text.append(", valid until ").append(rule.validTo());
+        }
+        if (rule.seasonFrom() != null && rule.seasonTo() != null) {
+            text.append(", season ").append(monthDay(rule.seasonFrom())).append(" to ").append(monthDay(rule.seasonTo()));
+        }
+    }
+
+    private static String monthDay(java.time.MonthDay day) {
+        return String.format("%02d-%02d", day.getMonthValue(), day.getDayOfMonth());
     }
 
     private static String window(LocalTime start, LocalTime end) {

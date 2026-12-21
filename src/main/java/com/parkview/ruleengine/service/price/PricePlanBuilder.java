@@ -20,7 +20,7 @@ import java.util.function.Predicate;
  * <p>What goes in: an enabled rule of the zone of the place or of its site that decides the stay (it has stages, or a stay limit above zero), applies
  * to every vehicle and needs no permit, and is not a ban. A rule that decides the stay but has no stages is in the plan and is not priced: it shadows
  * what is behind it, as it does in {@code RuleResolver}. The order is the order of judging: priority ascending, a zone rule before a site rule at equal
- * priority, then the id.
+ * priority, then the id. A rule with validity dates or a season is in the plan only when it is in force on the day of the start (ADR 0047).
  */
 public final class PricePlanBuilder {
 
@@ -49,7 +49,7 @@ public final class PricePlanBuilder {
         }
         List<PricePlan.Rule> kept = rules.stream()
                 .filter(r -> r.zoneId() == null || r.zoneId().equals(place.zoneId()))
-                .filter(PricePlanBuilder::isPartOfPlan)
+                .filter(r -> isPartOfPlan(r, from))
                 .sorted(JUDGING_ORDER)
                 .map(PricePlanBuilder::toPlanRule)
                 .toList();
@@ -70,8 +70,15 @@ public final class PricePlanBuilder {
                 dayTypes, priced, kept);
     }
 
-    private static boolean isPartOfPlan(ZoneRule r) {
-        return !r.noParking()
+    /**
+     * A rule is in the plan when it is in force on the local day of the start (ADR 0047, point 5): a rule that starts tomorrow is not in the
+     * plan of a stay that starts today, and a rule that ended yesterday is not either. The plan carries no dates (version 1), so the plan of a
+     * stay is fixed by the day it started: a stay that runs across a change date keeps the old rules to its end, which is what the driver was
+     * shown at the start (ADR 0045).
+     */
+    private static boolean isPartOfPlan(ZoneRule r, LocalDate from) {
+        return r.inForceOn(from)
+                && !r.noParking()
                 && r.definesMaxMinutes()
                 && (r.vehicleTypes() == null || r.vehicleTypes().isEmpty())
                 && !r.definesPermit();

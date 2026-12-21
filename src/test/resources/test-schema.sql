@@ -90,8 +90,14 @@ create table mapping.zone_rules (
   stages           jsonb,                 -- [{minutes, kind, pricePerHour}], null = legacy rule
   limit_from       text not null default 'ARRIVAL',
   daily_cap        numeric,
+  valid_from       date,                  -- ADR 0047: first and last local date the rule is in force (inclusive), null = no limit
+  valid_to         date,
+  season_from      varchar(5),            -- ADR 0047: yearly season as MM-DD (inclusive, may wrap over New Year), both or neither
+  season_to        varchar(5),
   created_at       timestamptz not null default now(),
-  updated_at       timestamptz not null default now()
+  updated_at       timestamptz not null default now(),
+  constraint zone_rules_valid_range_check check (valid_from is null or valid_to is null or valid_to >= valid_from),
+  constraint zone_rules_season_pair_check check ((season_from is null) = (season_to is null))
 );
 create table identity.user_plates (
   id         uuid primary key default gen_random_uuid(),

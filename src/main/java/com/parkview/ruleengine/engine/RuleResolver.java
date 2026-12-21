@@ -21,8 +21,9 @@ import java.util.function.Predicate;
  *
  * <p>Rules are tried by priority ascending (lower number first), at equal priority a zone rule before a site rule (ADR 0009:
  * the zone overrides its site), then by id. A rule applies when it is enabled
- * (the directory only returns enabled ones), its time window matches (see {@link RuleSchedule}) and its vehicle
- * filter matches. <strong>First match wins per outcome category</strong>: the first applicable rule that sets
+ * (the directory only returns enabled ones), it is in force on the day its window started (validity dates and season, ADR 0047),
+ * its time window matches (see {@link RuleSchedule}, which tests both) and its vehicle filter matches. The cache holds the enabled rules
+ * whatever their dates; the dates are tested here, at the moment of judging, so nothing has to be evicted when a date passes. <strong>First match wins per outcome category</strong>: the first applicable rule that sets
  * {@code no_parking}, the first that sets {@code permit_required} and the first that sets {@code max_minutes} decide
  * that category; later rules cannot override it. A rule with stages (ADR 0044) always decides the {@code max_minutes} category, with the limit
  * its stages derive: without a final OVER stage that is "no limit", which lifts the limit of a wider rule. A legacy rule with no limit

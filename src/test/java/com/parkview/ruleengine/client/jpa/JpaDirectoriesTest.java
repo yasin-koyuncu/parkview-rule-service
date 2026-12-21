@@ -283,6 +283,30 @@ class JpaDirectoriesTest {
     }
 
     @Test
+    void validityDatesAndSeasonOfARuleAreMappedAndARuleWithoutThemIsInForceEveryDay() {
+        jdbc.update("""
+                insert into mapping.zone_rules (zone_id, label, valid_from, valid_to, season_from, season_to)
+                values ('z1', 'Winter', '2026-12-28', '2028-03-31', '11-01', '03-31')""");
+        jdbc.update("insert into mapping.zone_rules (zone_id, label) values ('z1', 'Always')");
+        // switched off: the switch wins over every date, so the rule is not read although today is inside its dates
+        jdbc.update("""
+                insert into mapping.zone_rules (zone_id, label, enabled, valid_from, valid_to)
+                values ('z1', 'Off', false, '2000-01-01', '2999-12-31')""");
+
+        List<ZoneRule> found = rules.enabledRulesOf("z1");
+
+        assertThat(found).extracting(ZoneRule::label).containsExactlyInAnyOrder("Winter", "Always");
+        ZoneRule winter = found.stream().filter(r -> r.label().equals("Winter")).findFirst().orElseThrow();
+        assertThat(winter.validFrom()).isEqualTo(java.time.LocalDate.of(2026, 12, 28));
+        assertThat(winter.validTo()).isEqualTo(java.time.LocalDate.of(2028, 3, 31));
+        assertThat(winter.seasonFrom()).isEqualTo(java.time.MonthDay.of(11, 1));
+        assertThat(winter.seasonTo()).isEqualTo(java.time.MonthDay.of(3, 31));
+        ZoneRule always = found.stream().filter(r -> r.label().equals("Always")).findFirst().orElseThrow();
+        assertThat(always.hasValidity()).isFalse();
+        assertThat(always.inForceOn(java.time.LocalDate.of(2030, 7, 1))).isTrue();
+    }
+
+    @Test
     void theOwnerOfAPlateIsLookedUpInTheCountryOfThePlate() {
         UUID swede = UUID.randomUUID();
         UUID norwegian = UUID.randomUUID();

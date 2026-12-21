@@ -270,4 +270,41 @@ class ParkingStatusEvaluatorTest {
         assertThat(early.limitAt()).isEqualTo(Instant.parse("2026-10-12T08:00:00Z"));
         assertThat(late.limitAt()).isEqualTo(Instant.parse("2026-10-12T09:00:00Z"));
     }
+
+    // ---- a rule with validity dates (ADR 0047)
+
+    @Test
+    void aBanThatStartsInAFewDaysIsTheNextChangeAndNotTheStatusNow() {
+        // Monday 2026-10-12 10:00; the ban holds from Wednesday 14 October, all day
+        ZoneRule ban = rule().noParking().validity("2026-10-14", null).build();
+
+        ParkingStatus s = status(List.of(ban), OPEN_ZONE, 20, MONDAY_10);
+
+        assertThat(s.mode()).isEqualTo(ParkingMode.PAID);
+        assertThat(s.nextChange()).isNotNull();
+        assertThat(s.nextChange().mode()).isEqualTo(ParkingMode.PROHIBITED);
+        assertThat(s.nextChange().at()).isEqualTo(java.time.LocalDate.of(2026, 10, 14).atStartOfDay(STOCKHOLM).toInstant());
+    }
+
+    @Test
+    void aBanThatEndedYesterdayIsNotTheStatusAndNotTheNextChange() {
+        ZoneRule ban = rule().noParking().validity(null, "2026-10-11").build();
+
+        ParkingStatus s = status(List.of(ban), OPEN_ZONE, 20, MONDAY_10);
+
+        assertThat(s.mode()).isEqualTo(ParkingMode.PAID);
+        assertThat(s.nextChange()).isNull();
+    }
+
+    @Test
+    void aBanThatEndsAfterTodayChangesTheModeAtMidnightAfterItsLastDay() {
+        ZoneRule ban = rule().noParking().validity(null, "2026-10-13").build();
+
+        ParkingStatus s = status(List.of(ban), OPEN_ZONE, 20, MONDAY_10);
+
+        assertThat(s.mode()).isEqualTo(ParkingMode.PROHIBITED);
+        assertThat(s.nextChange()).isNotNull();
+        assertThat(s.nextChange().mode()).isEqualTo(ParkingMode.PAID);
+        assertThat(s.nextChange().at()).isEqualTo(java.time.LocalDate.of(2026, 10, 14).atStartOfDay(STOCKHOLM).toInstant());
+    }
 }
