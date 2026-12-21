@@ -1,5 +1,5 @@
 {
-  "_comment": "Parking rules with day types and stages (ADR 0044): rule-service (RuleSchedule, RuleResolver, ViolationEvaluator) and mapping-service (validation of stages) are both tested against this table. Keep the copies identical (parkview-e2e contracts/, rule-service src/test/resources/, mapping-service src/test/resources/). All times are LOCAL time in the zone below (winter time, UTC+1, in December). A rule that is not given 'weekdays' has all seven (1 = Monday ... 7 = Sunday); one with dayTypes null is a legacy rule (weekdays + appliesHolidays). Prices are major units, not used by stage 1 (stored for the pricing of stage 2).",
+  "_comment": "Parking rules with day types and stages (ADR 0044); validityCases: validity dates and seasons of a rule (ADR 0047, mapping-service validates them: valid=true is accepted, otherwise 422 with the error code; rule-service enforces them in the resolver in step 2): rule-service (RuleSchedule, RuleResolver, ViolationEvaluator) and mapping-service (validation of stages) are both tested against this table. Keep the copies identical (parkview-e2e contracts/, rule-service src/test/resources/, mapping-service src/test/resources/). All times are LOCAL time in the zone below (winter time, UTC+1, in December). A rule that is not given 'weekdays' has all seven (1 = Monday ... 7 = Sunday); one with dayTypes null is a legacy rule (weekdays + appliesHolidays). Prices are major units, not used by stage 1 (stored for the pricing of stage 2).",
   "zone": "Europe/Stockholm",
   "country": "SE",
   "holidays": ["2026-12-25", "2026-12-26", "2027-01-01", "2027-01-06"],
@@ -82,5 +82,28 @@
     { "name": "a rule with stages and no OVER lifts the limit of a wider rule of the site", "rules": [ { "id": "site-2h", "level": "SITE", "priority": 100, "dayTypes": null, "weekdays": [1, 2, 3, 4, 5, 6, 7], "startTime": "00:00", "endTime": "00:00", "maxMinutes": 120 }, { "id": "zone-free", "level": "ZONE", "priority": 100, "dayTypes": ["WEEKDAY"], "startTime": "00:00", "endTime": "00:00", "stages": [ { "minutes": null, "kind": "FREE" } ] } ], "at": "2026-12-11T10:00", "expectedLimitMinutes": null, "decidedBy": "zone-free" },
     { "name": "the wider rule still decides where the narrow rule does not apply (a Saturday)", "rules": [ { "id": "site-2h", "level": "SITE", "priority": 100, "dayTypes": null, "weekdays": [1, 2, 3, 4, 5, 6, 7], "startTime": "00:00", "endTime": "00:00", "maxMinutes": 120 }, { "id": "zone-free", "level": "ZONE", "priority": 100, "dayTypes": ["WEEKDAY"], "startTime": "00:00", "endTime": "00:00", "stages": [ { "minutes": null, "kind": "FREE" } ] } ], "at": "2026-12-12T10:00", "expectedLimitMinutes": 120, "decidedBy": "site-2h" },
     { "name": "a higher priority number loses: the lower number decides", "rules": [ { "id": "a", "level": "ZONE", "priority": 50, "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "stages": [ { "minutes": 60, "kind": "DISC" }, { "minutes": null, "kind": "OVER" } ] }, { "id": "b", "level": "ZONE", "priority": 100, "dayTypes": ["WEEKDAY"], "startTime": "08:00", "endTime": "18:00", "stages": [ { "minutes": 240, "kind": "DISC" }, { "minutes": null, "kind": "OVER" } ] } ], "at": "2026-12-11T10:00", "expectedLimitMinutes": 60, "decidedBy": "a" }
+  ],
+  "validityCases": [
+    { "name": "no validity and no season: every day", "validFrom": null, "validTo": null, "seasonFrom": null, "seasonTo": null, "valid": true },
+    { "name": "one day (first and last day equal)", "validFrom": "2026-12-28", "validTo": "2026-12-28", "seasonFrom": null, "seasonTo": null, "valid": true },
+    { "name": "a start without an end: from then on", "validFrom": "2026-12-28", "validTo": null, "seasonFrom": null, "seasonTo": null, "valid": true },
+    { "name": "an end without a start: until then", "validFrom": null, "validTo": "2027-03-31", "seasonFrom": null, "seasonTo": null, "valid": true },
+    { "name": "the last day before the first day is refused", "validFrom": "2026-12-28", "validTo": "2026-12-27", "seasonFrom": null, "seasonTo": null, "valid": false, "error": "zoneRule.validityOrder" },
+    { "name": "a season over New Year", "validFrom": null, "validTo": null, "seasonFrom": "11-01", "seasonTo": "03-31", "valid": true },
+    { "name": "a season inside the year", "validFrom": null, "validTo": null, "seasonFrom": "06-01", "seasonTo": "08-31", "valid": true },
+    { "name": "a one-day season", "validFrom": null, "validTo": null, "seasonFrom": "12-24", "seasonTo": "12-24", "valid": true },
+    { "name": "dates and a season together", "validFrom": "2026-12-28", "validTo": "2028-03-31", "seasonFrom": "11-01", "seasonTo": "03-31", "valid": true },
+    { "name": "a season with only a start is refused", "validFrom": null, "validTo": null, "seasonFrom": "11-01", "seasonTo": null, "valid": false, "error": "zoneRule.seasonPair" },
+    { "name": "a season with only an end is refused", "validFrom": null, "validTo": null, "seasonFrom": null, "seasonTo": "03-31", "valid": false, "error": "zoneRule.seasonPair" },
+    { "name": "29 February is refused so the season is the same every year", "validFrom": null, "validTo": null, "seasonFrom": "02-29", "seasonTo": "03-31", "valid": false, "error": "zoneRule.seasonInvalid" },
+    { "name": "29 February as the end is refused too", "validFrom": null, "validTo": null, "seasonFrom": "11-01", "seasonTo": "02-29", "valid": false, "error": "zoneRule.seasonInvalid" },
+    { "name": "28 February is fine", "validFrom": null, "validTo": null, "seasonFrom": "02-28", "seasonTo": "03-31", "valid": true },
+    { "name": "31 April does not exist", "validFrom": null, "validTo": null, "seasonFrom": "04-31", "seasonTo": "05-31", "valid": false, "error": "zoneRule.seasonInvalid" },
+    { "name": "month 13 does not exist", "validFrom": null, "validTo": null, "seasonFrom": "13-01", "seasonTo": "05-31", "valid": false, "error": "zoneRule.seasonInvalid" },
+    { "name": "a season without the zero is refused", "validFrom": null, "validTo": null, "seasonFrom": "1-5", "seasonTo": "05-31", "valid": false, "error": "zoneRule.seasonInvalid" },
+    { "name": "a date with the wrong shape is refused", "validFrom": "28/12/2026", "validTo": null, "seasonFrom": null, "seasonTo": null, "valid": false, "error": "zoneRule.validityDate" },
+    { "name": "a day that does not exist in the month is refused", "validFrom": "2027-02-29", "validTo": null, "seasonFrom": null, "seasonTo": null, "valid": false, "error": "zoneRule.validityDate" },
+    { "name": "29 February of a leap year is a date", "validFrom": "2028-02-29", "validTo": "2028-02-29", "seasonFrom": null, "seasonTo": null, "valid": true },
+    { "name": "a date written with a month and no zero is refused", "validFrom": "2026-1-5", "validTo": null, "seasonFrom": null, "seasonTo": null, "valid": false, "error": "zoneRule.validityDate" }
   ]
 }

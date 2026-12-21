@@ -26,6 +26,9 @@ import java.util.UUID;
  * the JVM default zone (22:00 became 23:00 on a Stockholm host).
  * The last four columns (ADR 0044) are {@code day_types} ({@code text[]}, null for a legacy rule), {@code stages} ({@code jsonb}, read as
  * text and parsed by the adapter, null for a legacy rule), {@code limit_from} and {@code daily_cap}.
+ * The four after them (ADR 0047, mapping-service changeset 5) are {@code valid_from} and {@code valid_to} ({@code date}, read as {@code yyyy-MM-dd}
+ * text for the same reason as the times: a {@code date} column mapped to a date type can move by a day with another JDBC or JVM time zone, and a
+ * day is what this is about) and {@code season_from} and {@code season_to} ({@code MM-DD} text).
  * Maps just the columns used (not the price); never written by this service and never created by its Liquibase changelog.
  */
 @Entity
@@ -96,6 +99,22 @@ public class ZoneRuleView {
 
     @Column(name = "daily_cap")
     private BigDecimal dailyCap;
+
+    /** First local date the rule is in force, {@code yyyy-MM-dd}, null = no limit (ADR 0047). Read as text like the times: see the class comment. */
+    @Formula("to_char(valid_from, 'YYYY-MM-DD')")
+    private String validFrom;
+
+    /** Last local date the rule is in force, {@code yyyy-MM-dd}, null = no limit. */
+    @Formula("to_char(valid_to, 'YYYY-MM-DD')")
+    private String validTo;
+
+    /** First day of the yearly season, {@code MM-DD}, null = no season; set together with {@code seasonTo}. */
+    @Column(name = "season_from")
+    private String seasonFrom;
+
+    /** Last day of the yearly season, {@code MM-DD}; may be before the start (the season wraps over New Year). */
+    @Column(name = "season_to")
+    private String seasonTo;
 
     @Override
     public boolean equals(Object o) {

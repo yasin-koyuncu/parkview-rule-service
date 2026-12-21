@@ -19,6 +19,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.MonthDay;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -182,6 +183,17 @@ class PricePlanContractTest {
                 n.get("maxMinutes").isNull() ? null : n.get("maxMinutes").intValue(),
                 n.get("noParking").booleanValue(),
                 dayTypes, stages, LimitFrom.parse(n.get("limitFrom").asString()),
-                n.get("dailyCap").isNull() ? null : n.get("dailyCap").decimalValue());
+                n.get("dailyCap").isNull() ? null : n.get("dailyCap").decimalValue(),
+                date(n, "validFrom"), date(n, "validTo"), seasonDay(n, "seasonFrom"), seasonDay(n, "seasonTo"));
+    }
+
+    /** A validity date of a case, absent or null = no limit (ADR 0047). */
+    private static LocalDate date(JsonNode n, String field) {
+        return n.has(field) && !n.get(field).isNull() ? LocalDate.parse(n.get(field).asString()) : null;
+    }
+
+    /** A season day ({@code MM-DD}) of a case, absent or null = no season. */
+    private static MonthDay seasonDay(JsonNode n, String field) {
+        return n.has(field) && !n.get(field).isNull() ? MonthDay.parse("--" + n.get(field).asString()) : null;
     }
 }

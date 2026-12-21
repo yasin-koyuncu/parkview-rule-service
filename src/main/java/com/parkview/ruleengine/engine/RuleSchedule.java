@@ -23,6 +23,9 @@ import java.util.function.Predicate;
  *   <li>A rule with day types (ADR 0044) applies when the kind of the day the window started on (weekday, day before a holiday, holiday:
  *       the module of the country decides) is one of its day types and that day's weekday is in {@code weekdays}; {@code applies_holidays}
  *       is then ignored.</li>
+ *   <li>A rule with validity dates or a season (ADR 0047) applies only when the date the window started on is inside them
+ *       ({@link ZoneRule#inForceOn}): a night window of the last valid day still runs to its end the next morning, and a rule that starts
+ *       tomorrow does not apply to a window that started today.</li>
  * </ul>
  */
 final class RuleSchedule {
@@ -51,6 +54,10 @@ final class RuleSchedule {
     static boolean applies(ZoneRule rule, ZonedDateTime now, Predicate<LocalDate> isHoliday, Function<LocalDate, DayType> dayTypeOf) {
         LocalDate windowStart = windowStartDate(rule, now);
         if (windowStart == null) {
+            return false;
+        }
+        // ADR 0047: the dates and the season are tested on the day the window started, like the weekday and the day type
+        if (!rule.inForceOn(windowStart)) {
             return false;
         }
         if (!rule.weekdays().contains(windowStart.getDayOfWeek().getValue())) {

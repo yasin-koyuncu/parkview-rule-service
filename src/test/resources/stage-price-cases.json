@@ -1,5 +1,5 @@
 {
- "_comment": "Pricing by the stages of the rules (ADR 0045). priceCases: session-service prices a stay from a price plan (the snapshot rule-service builds when the session starts; `calendar` holds the holidays and the day types the plans of the cases share: the test merges `calendar.holidays` as `holidays` and `calendar.dayTypes` as `dayTypes` into each plan; it is a small calendar of its own, not the real one) and must give exactly `expected`; times are LOCAL in the plan's zone (winter time is UTC+1, summer time UTC+2), amounts are major units as text, compared as numbers. planCases: rule-service builds the plan of a place from the rules mapping-service publishes and must give exactly `expectedRules` (in that order; numbers are compared as numbers, `dailyCap` 120 is 120.00) and `expectedPricedByStages` (true when some kept rule has a FEE stage). A rule with `enabled` false is not read at all (the repository reads enabled rules only); the test drops it before building. The plan also carries the holidays of the site's country from the day of `start` for 400 days (`holidayChecks`, with `dayTypes` per date: a day that is in none of the lists is a weekday): the calendar of rule-service, which counts Christmas Eve, Midsummer Eve and New Year's Eve as holidays besides the statutory ones. Keep the copies identical (parkview-e2e contracts/, rule-service and session-service src/test/resources/). The amounts were computed by an independent reference implementation (a script), not by either service.",
+ "_comment": "Pricing by the stages of the rules (ADR 0045). priceCases: session-service prices a stay from a price plan (the snapshot rule-service builds when the session starts; `calendar` holds the holidays and the day types the plans of the cases share: the test merges `calendar.holidays` as `holidays` and `calendar.dayTypes` as `dayTypes` into each plan; it is a small calendar of its own, not the real one) and must give exactly `expected`; times are LOCAL in the plan's zone (winter time is UTC+1, summer time UTC+2), amounts are major units as text, compared as numbers. planCases: rule-service builds the plan of a place from the rules mapping-service publishes and must give exactly `expectedRules` (in that order; numbers are compared as numbers, `dailyCap` 120 is 120.00) and `expectedPricedByStages` (true when some kept rule has a FEE stage). A rule may carry `validFrom`, `validTo` (local dates, inclusive) and `seasonFrom`, `seasonTo` (`MM-DD`, inclusive, a season may wrap over New Year); a case without them is a rule in force every day (ADR 0047): the plan holds the rules that are in force on the local day of `start` and carries no dates, so a stay that runs across a change date keeps the plan of the day it started. A rule with `enabled` false is not read at all (the repository reads enabled rules only); the test drops it before building. The plan also carries the holidays of the site's country from the day of `start` for 400 days (`holidayChecks`, with `dayTypes` per date: a day that is in none of the lists is a weekday): the calendar of rule-service, which counts Christmas Eve, Midsummer Eve and New Year's Eve as holidays besides the statutory ones. Keep the copies identical (parkview-e2e contracts/, rule-service and session-service src/test/resources/). The amounts were computed by an independent reference implementation (a script), not by either service.",
  "unitSeconds": 60,
  "calendar": {
   "start": "2026-12-11",
@@ -1767,6 +1767,921 @@
    "zoneId": "z1",
    "start": "2026-12-11T10:00:00",
    "rules": [],
+   "expectedRules": [],
+   "expectedPricedByStages": false
+  },
+  {
+   "name": "a planned price change (ADR 0047): a stay that starts on the last day of the old price gets the old rule only, though it runs into the new day",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-27T22:00:00",
+   "rules": [
+    {
+     "id": "old-price",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 10
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false,
+     "validTo": "2026-12-27"
+    },
+    {
+     "id": "new-price",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 20
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false,
+     "validFrom": "2026-12-28"
+    }
+   ],
+   "expectedRules": [
+    {
+     "id": "old-price",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 10
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ],
+   "expectedPricedByStages": true
+  },
+  {
+   "name": "a planned price change: a stay that starts on the first day of the new price gets the new rule only",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-28T00:30:00",
+   "rules": [
+    {
+     "id": "old-price",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 10
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false,
+     "validTo": "2026-12-27"
+    },
+    {
+     "id": "new-price",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 20
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false,
+     "validFrom": "2026-12-28"
+    }
+   ],
+   "expectedRules": [
+    {
+     "id": "new-price",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 20
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ],
+   "expectedPricedByStages": true
+  },
+  {
+   "name": "a rule that has not started yet is not in the plan: before the first day there is no rule",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-27T10:00:00",
+   "rules": [
+    {
+     "id": "new-price",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 20
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false,
+     "validFrom": "2026-12-28"
+    }
+   ],
+   "expectedRules": [],
+   "expectedPricedByStages": false
+  },
+  {
+   "name": "a rule that ended yesterday is not in the plan and does not shadow the rule behind it",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-28T10:00:00",
+   "rules": [
+    {
+     "id": "ended-limit",
+     "zoneId": "z1",
+     "priority": 50,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": null,
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": 30,
+     "noParking": false,
+     "validTo": "2026-12-27"
+    },
+    {
+     "id": "behind-fee",
+     "zoneId": null,
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 15
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false
+    }
+   ],
+   "expectedRules": [
+    {
+     "id": "behind-fee",
+     "level": "SITE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 15
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ],
+   "expectedPricedByStages": true
+  },
+  {
+   "name": "the same rules a day earlier: the rule that ends tomorrow is in the plan, in front of the rule behind it",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-27T10:00:00",
+   "rules": [
+    {
+     "id": "ended-limit",
+     "zoneId": "z1",
+     "priority": 50,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": null,
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": 30,
+     "noParking": false,
+     "validTo": "2026-12-27"
+    },
+    {
+     "id": "behind-fee",
+     "zoneId": null,
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 15
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false
+    }
+   ],
+   "expectedRules": [
+    {
+     "id": "ended-limit",
+     "level": "ZONE",
+     "priority": 50,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": null,
+     "maxMinutes": 30,
+     "dailyCap": null
+    },
+    {
+     "id": "behind-fee",
+     "level": "SITE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 15
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ],
+   "expectedPricedByStages": true
+  },
+  {
+   "name": "a rule of one single day is in the plan of that day only (first and last day are inclusive)",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-24T09:00:00",
+   "rules": [
+    {
+     "id": "christmas-eve",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 40
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false,
+     "validFrom": "2026-12-24",
+     "validTo": "2026-12-24"
+    }
+   ],
+   "expectedRules": [
+    {
+     "id": "christmas-eve",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 40
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ],
+   "expectedPricedByStages": true
+  },
+  {
+   "name": "a rule of one single day is not in the plan of the day after",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-25T09:00:00",
+   "rules": [
+    {
+     "id": "christmas-eve",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 40
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false,
+     "validFrom": "2026-12-24",
+     "validTo": "2026-12-24"
+    }
+   ],
+   "expectedRules": [],
+   "expectedPricedByStages": false
+  },
+  {
+   "name": "a season over New Year: a stay in the season gets the rule",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2027-01-15T10:00:00",
+   "rules": [
+    {
+     "id": "winter-fee",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 12
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false,
+     "seasonFrom": "11-01",
+     "seasonTo": "03-31"
+    }
+   ],
+   "expectedRules": [
+    {
+     "id": "winter-fee",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 12
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ],
+   "expectedPricedByStages": true
+  },
+  {
+   "name": "a season over New Year: the last day of the season is inclusive",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2027-03-31T10:00:00",
+   "rules": [
+    {
+     "id": "winter-fee",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 12
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false,
+     "seasonFrom": "11-01",
+     "seasonTo": "03-31"
+    }
+   ],
+   "expectedRules": [
+    {
+     "id": "winter-fee",
+     "level": "ZONE",
+     "priority": 100,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "dayTypes": null,
+     "appliesHolidays": true,
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "limitFrom": "ARRIVAL",
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 12
+      }
+     ],
+     "maxMinutes": null,
+     "dailyCap": null
+    }
+   ],
+   "expectedPricedByStages": true
+  },
+  {
+   "name": "a season over New Year: the day after the season the rule is not in the plan",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2027-04-01T10:00:00",
+   "rules": [
+    {
+     "id": "winter-fee",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 12
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false,
+     "seasonFrom": "11-01",
+     "seasonTo": "03-31"
+    }
+   ],
+   "expectedRules": [],
+   "expectedPricedByStages": false
+  },
+  {
+   "name": "dates and season must both hold: inside the season but before the first day",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-24T10:00:00",
+   "rules": [
+    {
+     "id": "winter-fee",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": true,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 12
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false,
+     "validFrom": "2026-12-28",
+     "seasonFrom": "11-01",
+     "seasonTo": "03-31"
+    }
+   ],
+   "expectedRules": [],
+   "expectedPricedByStages": false
+  },
+  {
+   "name": "a rule that is switched off is not read, whatever its dates: the repository reads enabled rules only",
+   "site": {
+    "country": "SE",
+    "currency": "SEK",
+    "timezone": "Europe/Stockholm"
+   },
+   "zoneId": "z1",
+   "start": "2026-12-28T10:00:00",
+   "rules": [
+    {
+     "id": "switched-off",
+     "zoneId": "z1",
+     "priority": 100,
+     "enabled": false,
+     "vehicleTypes": [],
+     "permitRequired": null,
+     "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "startTime": "00:00",
+     "endTime": "00:00",
+     "appliesHolidays": true,
+     "dayTypes": null,
+     "stages": [
+      {
+       "minutes": null,
+       "kind": "FEE",
+       "pricePerHour": 99
+      }
+     ],
+     "limitFrom": "ARRIVAL",
+     "dailyCap": null,
+     "maxMinutes": null,
+     "noParking": false,
+     "validFrom": "2026-01-01",
+     "validTo": "2027-12-31"
+    }
+   ],
    "expectedRules": [],
    "expectedPricedByStages": false
   }

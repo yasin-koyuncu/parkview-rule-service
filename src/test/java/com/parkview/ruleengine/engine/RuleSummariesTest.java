@@ -218,4 +218,63 @@ class RuleSummariesTest {
 
         assertThat(finding.ruleSummary()).doesNotContain(rule.id().toString());
     }
+
+    // ---- validity dates and season (ADR 0047) ----
+
+    @Test
+    void theTextNamesTheDatesAndTheSeasonOfARuleThatHasThem() {
+        assertThat(RuleSummaries.describe(Rules.rule().validity("2026-12-28", "2027-03-31").season("11-01", "03-31").build()))
+                .isEqualTo("zone rule \"rule\" (every day 00:00-midnight, valid 2026-12-28 to 2027-03-31, season 11-01 to 03-31)");
+        assertThat(RuleSummaries.describe(Rules.rule().validity("2026-12-28", null).build())).contains(", valid from 2026-12-28");
+        assertThat(RuleSummaries.describe(Rules.rule().validity(null, "2027-03-31").build())).contains(", valid until 2027-03-31");
+    }
+
+    @Test
+    void theTextOfARuleWithoutDatesIsUnchanged() {
+        assertThat(RuleSummaries.describe(Rules.rule().build())).isEqualTo("zone rule \"rule\" (every day 00:00-midnight)");
+    }
+
+    @Test
+    void theDatesAndTheSeasonOfTheRuleThatDecidedAreKeptAsData() {
+        // the observation is on Monday 12 October 2026: the rule is in force then, by its dates and by its season (10-01..11-30)
+        ZoneRule rule = Rules.rule().noParking().validity("2026-10-01", "2027-03-31").season("10-01", "11-30").build();
+
+        Finding finding = assess(spot("paid", null, 0), true, 0, rule);
+
+        assertThat(finding.rules()).singleElement().satisfies(r -> {
+            assertThat(r.validFrom()).isEqualTo("2026-10-01");
+            assertThat(r.validTo()).isEqualTo("2027-03-31");
+            assertThat(r.seasonFrom()).isEqualTo("10-01");
+            assertThat(r.seasonTo()).isEqualTo("11-30");
+        });
+    }
+
+    @Test
+    void aRuleThatIsNotInForceOnTheDayOfTheObservationDecidesNothing() {
+        ZoneRule notYet = Rules.rule().noParking().validity("2026-10-13", null).build();
+        ZoneRule over = Rules.rule().noParking().validity(null, "2026-10-11").build();
+        ZoneRule outOfSeason = Rules.rule().noParking().season("11-01", "03-31").build();
+
+        assertThat(evaluator.assess(observation(notYet))).isEmpty();
+        assertThat(evaluator.assess(observation(over))).isEmpty();
+        assertThat(evaluator.assess(observation(outOfSeason))).isEmpty();
+    }
+
+    private Observation observation(ZoneRule rule) {
+        when(ruleCache.rulesOf(Place.of(ZONE_ID, ZONE_ID))).thenReturn(List.of(rule));
+        ZoneInfo zone = new ZoneInfo("Storgatan 1", 0, "SE", ZoneInfo.DEFAULT_TIMEZONE);
+        return new Observation(zone, spot("paid", null, 0), true, PLATE, "SE", VehicleClass.CAR, NOW);
+    }
+
+    @Test
+    void aRuleWithoutDatesKeepsNullDatesInTheData() {
+        Finding finding = assess(spot("paid", null, 0), true, 0, Rules.rule().noParking().build());
+
+        assertThat(finding.rules()).singleElement().satisfies(r -> {
+            assertThat(r.validFrom()).isNull();
+            assertThat(r.validTo()).isNull();
+            assertThat(r.seasonFrom()).isNull();
+            assertThat(r.seasonTo()).isNull();
+        });
+    }
 }
