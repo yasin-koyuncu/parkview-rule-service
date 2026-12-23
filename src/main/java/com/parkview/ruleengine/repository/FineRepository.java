@@ -49,6 +49,25 @@ public interface FineRepository extends JpaRepository<Fine, UUID> {
 
     Page<Fine> findBySiteIdAndPaidAndVoidedAtIsNull(String siteId, boolean paid, Pageable pageable);
 
+    /** The unpaid fines of one site, voided ones left out. */
+    interface UnpaidAtSite {
+        String getSiteId();
+
+        long getUnpaid();
+
+        Instant getOldestIssuedAt();
+    }
+
+    /** Of every site that has an unpaid fine, ordered by site. */
+    @Query("select f.siteId as siteId, count(f) as unpaid, min(f.issuedAt) as oldestIssuedAt from Fine f "
+            + "where f.paid = false and f.voidedAt is null group by f.siteId order by f.siteId")
+    List<UnpaidAtSite> countUnpaidPerSite();
+
+    /** Same, of the given sites only; the collection must not be empty. */
+    @Query("select f.siteId as siteId, count(f) as unpaid, min(f.issuedAt) as oldestIssuedAt from Fine f "
+            + "where f.paid = false and f.voidedAt is null and f.siteId in :siteIds group by f.siteId order by f.siteId")
+    List<UnpaidAtSite> countUnpaidPerSiteIn(Collection<String> siteIds);
+
     /**
      * Whether the plate was fined for this reason in this zone since {@code since}, voided or not. Independent of the spot:
      * a spot that was deleted and drawn again no longer carries the violation (cascade) and has a new id.

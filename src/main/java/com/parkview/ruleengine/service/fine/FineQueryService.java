@@ -95,6 +95,18 @@ public class FineQueryService {
                 : fines.findByZoneIdAndPaidAndVoidedAtIsNull(zoneId, paid, pageable);
     }
 
+    /**
+     * The unpaid fines of many sites in one query, voided ones left out; a site without any is absent.
+     *
+     * @param siteIds the sites to count, {@code null} for every site (an administrator); no sites, nothing
+     */
+    public List<FineRepository.UnpaidAtSite> unpaidPerSite(List<String> siteIds) {
+        if (siteIds == null) {
+            return fines.countUnpaidPerSite();
+        }
+        return siteIds.isEmpty() ? List.of() : fines.countUnpaidPerSiteIn(siteIds);
+    }
+
     /** The fines of a site, in its zones and outside them; the filters as for {@link #byZone}. */
     public Page<Fine> bySite(String siteId, Boolean paid, boolean includeVoided, Pageable pageable) {
         if (paid == null) {

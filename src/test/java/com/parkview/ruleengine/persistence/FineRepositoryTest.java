@@ -24,9 +24,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /** The read queries of the fines API against the real Liquibase schema (incl. the columns Fine only reads). */
 @Testcontainers
@@ -195,5 +197,25 @@ class FineRepositoryTest {
         assertThat(fines.existsByCountryAndPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("SE", "ABC123", "z2", ViolationType.WRONG_VEHICLE_TYPE, since)).isFalse();
         assertThat(fines.existsByCountryAndPlateAndZoneIdAndReasonAndIssuedAtGreaterThanEqual("SE", "ABC123", "z1", ViolationType.WRONG_VEHICLE_TYPE,
                 NOW.minusSeconds(60))).isFalse();
+    }
+
+    // ---- counted per site ----
+
+    @Test
+    void unpaidFinesAreCountedPerSiteWithoutPaidAndVoidedOnes() {
+        insert("AAA111", "z1", NOW.minusSeconds(100), false);
+        insert("BBB222", "z1", NOW, false);
+        insert("CCC333", "z1", NOW.minusSeconds(500), true);
+        markVoided(insert("DDD444", "z1", NOW.minusSeconds(900), false));
+        insert("EEE555", "z2", NOW, false);
+        insert("FFF666", "z3", NOW, true);
+
+        assertThat(fines.countUnpaidPerSite())
+                .extracting(FineRepository.UnpaidAtSite::getSiteId, FineRepository.UnpaidAtSite::getUnpaid,
+                        FineRepository.UnpaidAtSite::getOldestIssuedAt)
+                .containsExactly(tuple("z1", 2L, NOW.minusSeconds(100)), tuple("z2", 1L, NOW));
+        assertThat(fines.countUnpaidPerSiteIn(List.of("z2", "z3")))
+                .extracting(FineRepository.UnpaidAtSite::getSiteId)
+                .containsExactly("z2");
     }
 }

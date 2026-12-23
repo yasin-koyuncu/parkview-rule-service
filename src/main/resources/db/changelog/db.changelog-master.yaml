@@ -7,3 +7,5 @@ databaseChangeLog:
       file: db/changelog/003-session-limit-notices.sql
   - include:
       file: db/changelog/004-applied-rules.sql
+  - include:
+      file: db/changelog/005-unpaid-fines-index.sql
