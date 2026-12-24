@@ -3,6 +3,7 @@ package com.parkview.ruleengine.controller;
 import com.parkview.ruleengine.domain.type.DisputeStatus;
 import com.parkview.ruleengine.domain.Fine;
 import com.parkview.ruleengine.domain.type.PaidMethod;
+import com.parkview.ruleengine.repository.FineRepository;
 import com.parkview.ruleengine.domain.Violation;
 import com.parkview.ruleengine.domain.type.ViolationType;
 import com.parkview.ruleengine.client.ZoneDirectory;
@@ -414,6 +415,38 @@ class FineControllerTest {
                     .andExpect(status().isForbidden())
                     .andExpect(content().contentTypeCompatibleWith("application/problem+json"));
         }
+    }
+
+    // ---- the counts of many sites ----
+
+    private record UnpaidRow(String getSiteId, long getUnpaid, Instant getOldestIssuedAt) implements FineRepository.UnpaidAtSite {
+    }
+
+    @Test
+    void anOperatorGetsTheUnpaidCountsOfTheOwnSitesAndAnAdminOfAll() throws Exception {
+        when(fineService.unpaidPerSite(List.of("z1"))).thenReturn(List.of(new UnpaidRow("z1", 3, T)));
+        when(fineService.unpaidPerSite(isNull())).thenReturn(List.of(new UnpaidRow("z1", 3, T), new UnpaidRow("z2", 1, T)));
+
+        mvc.perform(get("/api/v1/fines/site-summaries").with(userWith("operator", List.of("violation:read"), List.of(), List.of("z1"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].siteId").value("z1"))
+                .andExpect(jsonPath("$[0].unpaid").value(3))
+                .andExpect(jsonPath("$[0].oldestIssuedAt").value("2026-10-09T10:00:00Z"))
+                .andExpect(jsonPath("$[0].length()").value(3));
+        mvc.perform(get("/api/v1/fines/site-summaries").with(token("admin", List.of("violation:read"), List.of(), List.of())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+    }
+
+    @Test
+    void theCountsOfManySitesNeedThePermission() throws Exception {
+        for (var denied : List.of(userWith("operator", List.of("violation:resolve"), List.of(), List.of("z1")),
+                userWithoutClaim("operator", List.of(), List.of("z1")), user("driver", List.of("ABC123"), List.of()))) {
+            mvc.perform(get("/api/v1/fines/site-summaries").with(denied)).andExpect(status().isForbidden());
+        }
+        mvc.perform(get("/api/v1/fines/site-summaries")).andExpect(status().isUnauthorized());
+        verify(fineService, never()).unpaidPerSite(any());
     }
 
     @Test

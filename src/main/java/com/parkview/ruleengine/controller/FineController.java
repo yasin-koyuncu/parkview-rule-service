@@ -5,6 +5,7 @@ import com.parkview.ruleengine.domain.type.DisputeStatus;
 import com.parkview.ruleengine.domain.Fine;
 import com.parkview.ruleengine.dto.response.FineActionResponse;
 import com.parkview.ruleengine.dto.response.FineResponse;
+import com.parkview.ruleengine.dto.response.SiteFineSummaryResponse;
 import com.parkview.ruleengine.mapper.FineActionMapper;
 import com.parkview.ruleengine.mapper.FineMapper;
 import com.parkview.ruleengine.security.RuleAccessPolicy;
@@ -82,6 +83,21 @@ public class FineController {
         return PagedResponses.of(respond(sites != null
                 ? fines.byPlateInSites(plateCountry, normalized, withVoided, sites, pageable)
                 : fines.byPlate(plateCountry, normalized, withVoided, pageable)));
+    }
+
+    @GetMapping("/site-summaries")
+    @PreAuthorize("hasAuthority('violation:read')")
+    @Operation(summary = "Unpaid fines of the caller's sites, counted per site",
+            description = "For a caller that shows many sites and would otherwise ask for the fines of each. One entry per site that has an "
+                    + "unpaid fine, ordered by site id, voided fines left out; a site that is absent has none. Needs permission "
+                    + "violation:read; an operator gets the own sites, an administrator every site.")
+    @ApiResponse(responseCode = "200", description = "One entry per site with an unpaid fine; not paged")
+    public List<SiteFineSummaryResponse> siteSummaries() {
+        AuthenticatedUser user = currentUser.require();
+        List<String> sites = user.isAdmin() ? null : List.copyOf(user.sites());
+        return fines.unpaidPerSite(sites).stream()
+                .map(row -> new SiteFineSummaryResponse(row.getSiteId(), row.getUnpaid(), row.getOldestIssuedAt()))
+                .toList();
     }
 
     @GetMapping("/site/{siteId}")
