@@ -59,7 +59,7 @@ Flow for one observation (`DetectionService`):
    within `refine-block-hours`, even when its spot was deleted and drawn again meanwhile (re-scan, "Töm ytan", rollback: the
    violation of the old spot is closed, see `map.updated`, and the new spot has a new id, so the fine itself is what remembers the stay; a voided
    fine counts too). Every other open violation of the plate in the zone (another type on
-   the same spot, or another spot) is resolved as `CORRECTED`.
+   the same spot, or another spot) is resolved as `CORRECTED`, with `stillViolating` true: what the driver was warned about goes on.
 5. No violation: the plate's open violations in the zone are resolved as `CORRECTED`. The vehicle is in no spot: its open violations are
    resolved as `LEFT` only when none was confirmed for `miss-resolve-after-seconds` (default 90, three observations); a single miss in the middle of a
    stay changes nothing, since the next confirming observation would otherwise open a new violation with a fresh grace period (review F12). Leaving
@@ -477,7 +477,7 @@ as `PUBLIC` for this path and `POST` only, and `PublicFineService` checks the pl
 | published | `parkview.violation` / `violation.grace.ending` | `violationId, plate, country, zoneId?, zoneAddress?, siteId, siteAddress?, userId?, spotId, violationType, graceEndsAt(ms), minutesLeft, timestamp(ms), sessionId?` (once per violation, shortly before the grace ends) |
 | published | `parkview.violation` / `permit.expiring` | `permitId, plate, country, permitType, siteId?, siteAddress?, zoneId?, userId, validTo(ms), hoursLeft, stage (SOON\|URGENT), timestamp(ms)` (at most twice per permit, ADR 0035) |
 | published | `parkview.violation` / `session.limit.ending` | `sessionId, plate, country, siteId, siteAddress?, zoneId?, userId, limitAt(ms), minutesLeft, timestamp(ms)` (once per parking session, ADR 0036) |
-| published | `parkview.violation` / `violation.resolved` | `violationId, plate, country, zoneId, siteId?, reason (CORRECTED\|LEFT\|MANUAL), occurredAt` |
+| published | `parkview.violation` / `violation.resolved` | `violationId, plate, country, zoneId, siteId?, reason (CORRECTED\|LEFT\|MANUAL), occurredAt, stillViolating` (true when the same observation showed the car still breaking a rule, in another spot or of another type: notification-service then withdraws no warning) |
 | published | `parkview.violation` / `fine.issued` | `fineId, violationId, plate, country, userId?, zoneId, zoneAddress?, siteId, siteAddress?, amount, currency, timestamp(ms), violationType, sessionId?` |
 | published | `parkview.violation` / `fine.paid` | `fineId, plate, country, zoneId, siteId, amount, currency, method (online\|cash\|transfer\|other), occurredAt` |
 | published | `parkview.violation` / `fine.voided` | `fineId, plate, country, zoneId, siteId?, occurredAt` |

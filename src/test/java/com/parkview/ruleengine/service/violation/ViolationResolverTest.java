@@ -79,6 +79,8 @@ class ViolationResolverTest {
         assertThat(event.reason()).isEqualTo(ResolutionReason.CORRECTED);
         assertThat(event.plate()).isEqualTo(PLATE);
         assertThat(event.occurredAt()).isEqualTo(NOW);
+        // there is a violation to keep: the car is still in the wrong
+        assertThat(event.stillViolating()).isTrue();
     }
 
     @Test
@@ -104,6 +106,9 @@ class ViolationResolverTest {
         resolver.resolveOthers("SE", PLATE, Place.of(ZONE, ZONE), null, null, ResolutionReason.LEFT);
 
         verify(violations).resolveIfActive(a.getId(), ResolutionReason.LEFT, NOW);
+        ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+        verify(events).enqueue(eq(ViolationEvents.AGGREGATE_VIOLATION), any(UUID.class), eq(RuleEvents.VIOLATION_TOPIC), eq("violation.resolved"), payload.capture());
+        assertThat(((ViolationResolvedEvent) payload.getValue()).stillViolating()).isFalse();
     }
 
     private Violation lastSeen(Instant at) {
