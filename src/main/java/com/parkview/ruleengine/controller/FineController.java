@@ -3,6 +3,7 @@ package com.parkview.ruleengine.controller;
 import com.parkview.platform.security.Plates;
 import com.parkview.ruleengine.domain.type.DisputeStatus;
 import com.parkview.ruleengine.domain.Fine;
+import com.parkview.ruleengine.domain.type.ViolationType;
 import com.parkview.ruleengine.dto.response.FineActionResponse;
 import com.parkview.ruleengine.dto.response.FineResponse;
 import com.parkview.ruleengine.dto.response.SiteFineSummaryResponse;
@@ -13,6 +14,7 @@ import com.parkview.ruleengine.util.PlateCountries;
 import com.parkview.platform.security.servlet.AuthenticatedUser;
 import com.parkview.platform.security.servlet.CurrentUser;
 import com.parkview.ruleengine.service.fine.FineQueryService;
+import com.parkview.ruleengine.service.fine.FineSearch;
 import com.parkview.platform.web.PagedResponses;
 import com.parkview.platform.web.ResourceNotFoundException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -31,7 +33,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -92,12 +96,47 @@ public class FineController {
                     + "unpaid fine, ordered by site id, voided fines left out; a site that is absent has none. Needs permission "
                     + "violation:read; an operator gets the own sites, an administrator every site.")
     @ApiResponse(responseCode = "200", description = "One entry per site with an unpaid fine; not paged")
-    public List<SiteFineSummaryResponse> siteSummaries() {
+    public List<SiteFineSummaryResponse> siteSummaries(
+            @Parameter(description = "Also count the unpaid fines issued before this moment (field old)")
+            @RequestParam(required = false) Instant oldBefore) {
         AuthenticatedUser user = currentUser.require();
         List<String> sites = user.isAdmin() ? null : List.copyOf(user.sites());
-        return fines.unpaidPerSite(sites).stream()
-                .map(row -> new SiteFineSummaryResponse(row.getSiteId(), row.getUnpaid(), row.getOldestIssuedAt()))
-                .toList();
+        return FineMapper.toSiteSummaries(fines.unpaidPerSite(sites, oldBefore == null ? Instant.EPOCH : oldBefore), oldBefore != null);
+    }
+
+    @GetMapping
+    @PreAuthorize("hasAuthority('violation:read')")
+    @Operation(summary = "Fines across the caller's sites, searched and paged",
+            description = "Newest first. Every filter is optional and they narrow each other. Without siteId an operator gets the own sites, "
+                    + "an administrator every site. Voided fines are left out unless includeVoided=true or status=voided. Needs permission "
+                    + "violation:read.")
+    @ApiResponse(responseCode = "200", description = "A page of fines; the total is in the X-Total-Count header")
+    @ApiResponse(responseCode = "403", description = "A siteId that is not one of the caller's sites")
+    public ResponseEntity<List<FineResponse>> search(
+            @Parameter(description = "unpaid, paid, voided or disputed (an open review); omitted: all")
+            @RequestParam(required = false) @Pattern(regexp = "unpaid|paid|voided|disputed") String status,
+            @Parameter(description = "Also list voided fines when no status is asked for")
+            @RequestParam(defaultValue = "false") boolean includeVoided,
+            @Parameter(description = "Only the fines of these sites; may be repeated")
+            @RequestParam(required = false) List<String> siteId,
+            @Parameter(description = "Only the fines of this zone") @RequestParam(required = false) String zoneId,
+            @Parameter(description = "Only this kind of violation") @RequestParam(required = false) ViolationType reason,
+            @Parameter(description = "The start of a plate, or its country followed by the start (\"NO AB\")")
+            @RequestParam(required = false) String plate,
+            @Parameter(description = "Issued at or after") @RequestParam(required = false) Instant from,
+            @Parameter(description = "Issued before") @RequestParam(required = false) Instant to,
+            @Parameter(description = "Zero-based page") @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "Page size, at most 500") @RequestParam(defaultValue = "100") int size) {
+        AuthenticatedUser user = currentUser.require();
+        List<String> sites = user.isAdmin() ? null : List.copyOf(user.sites());
+        if (siteId != null && !siteId.isEmpty()) {
+            siteId.forEach(site -> accessPolicy.requireSite(user, site));
+            sites = siteId;
+        }
+        FineSearch.State state = status == null ? null : FineSearch.State.valueOf(status.toUpperCase(Locale.ROOT));
+        return PagedResponses.of(respond(fines.search(
+                new FineSearch(sites, zoneId, reason, state, includeVoided, plate, from, to),
+                PagedResponses.pageable(page, size, NEWEST_FIRST))));
     }
 
     @GetMapping("/site/{siteId}")

@@ -6,9 +6,11 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -16,7 +18,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** A plate is always (country, plate): the same text in two countries is two plates (ADR 0025 D9). */
-public interface FineRepository extends JpaRepository<Fine, UUID> {
+public interface FineRepository extends JpaRepository<Fine, UUID>, JpaSpecificationExecutor<Fine> {
 
     Page<Fine> findByCountryAndPlate(String country, String plate, Pageable pageable);
 
@@ -49,24 +51,33 @@ public interface FineRepository extends JpaRepository<Fine, UUID> {
 
     Page<Fine> findBySiteIdAndPaidAndVoidedAtIsNull(String siteId, boolean paid, Pageable pageable);
 
-    /** The unpaid fines of one site, voided ones left out. */
+    /** The unpaid fines of one site in one currency, voided ones left out. */
     interface UnpaidAtSite {
         String getSiteId();
 
+        String getCurrency();
+
         long getUnpaid();
 
+        BigDecimal getAmount();
+
         Instant getOldestIssuedAt();
+
+        /** How many of them were issued before the asked moment. */
+        long getOldCount();
     }
 
-    /** Of every site that has an unpaid fine, ordered by site. */
-    @Query("select f.siteId as siteId, count(f) as unpaid, min(f.issuedAt) as oldestIssuedAt from Fine f "
-            + "where f.paid = false and f.voidedAt is null group by f.siteId order by f.siteId")
-    List<UnpaidAtSite> countUnpaidPerSite();
+    /** Of every site that has an unpaid fine, ordered by site and currency. */
+    @Query("select f.siteId as siteId, f.currency as currency, count(f) as unpaid, sum(f.amount) as amount, min(f.issuedAt) as oldestIssuedAt, "
+            + "sum(case when f.issuedAt < :oldBefore then 1 else 0 end) as oldCount from Fine f "
+            + "where f.paid = false and f.voidedAt is null group by f.siteId, f.currency order by f.siteId, f.currency")
+    List<UnpaidAtSite> countUnpaidPerSite(Instant oldBefore);
 
     /** Same, of the given sites only; the collection must not be empty. */
-    @Query("select f.siteId as siteId, count(f) as unpaid, min(f.issuedAt) as oldestIssuedAt from Fine f "
-            + "where f.paid = false and f.voidedAt is null and f.siteId in :siteIds group by f.siteId order by f.siteId")
-    List<UnpaidAtSite> countUnpaidPerSiteIn(Collection<String> siteIds);
+    @Query("select f.siteId as siteId, f.currency as currency, count(f) as unpaid, sum(f.amount) as amount, min(f.issuedAt) as oldestIssuedAt, "
+            + "sum(case when f.issuedAt < :oldBefore then 1 else 0 end) as oldCount from Fine f "
+            + "where f.paid = false and f.voidedAt is null and f.siteId in :siteIds group by f.siteId, f.currency order by f.siteId, f.currency")
+    List<UnpaidAtSite> countUnpaidPerSiteIn(Collection<String> siteIds, Instant oldBefore);
 
     /**
      * Whether the plate was fined for this reason in this zone since {@code since}, voided or not. Independent of the spot:

@@ -13,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.HashMap;
@@ -96,15 +97,24 @@ public class FineQueryService {
     }
 
     /**
-     * The unpaid fines of many sites in one query, voided ones left out; a site without any is absent.
+     * The unpaid fines of many sites in one query, voided ones left out, one row per site and currency; a site without any is absent.
      *
-     * @param siteIds the sites to count, {@code null} for every site (an administrator); no sites, nothing
+     * @param siteIds   the sites to count, {@code null} for every site (an administrator); no sites, nothing
+     * @param oldBefore the fines issued before this are counted as old as well
      */
-    public List<FineRepository.UnpaidAtSite> unpaidPerSite(List<String> siteIds) {
+    public List<FineRepository.UnpaidAtSite> unpaidPerSite(List<String> siteIds, Instant oldBefore) {
         if (siteIds == null) {
-            return fines.countUnpaidPerSite();
+            return fines.countUnpaidPerSite(oldBefore);
         }
-        return siteIds.isEmpty() ? List.of() : fines.countUnpaidPerSiteIn(siteIds);
+        return siteIds.isEmpty() ? List.of() : fines.countUnpaidPerSiteIn(siteIds, oldBefore);
+    }
+
+    /** The fines that match, across sites; the caller passes the sort (newest first) and sets the sites it may see. */
+    public Page<Fine> search(FineSearch search, Pageable pageable) {
+        if (search.siteIds() != null && search.siteIds().isEmpty()) {
+            return Page.empty(pageable);
+        }
+        return fines.findAll(search.specification(), pageable);
     }
 
     /** The fines of a site, in its zones and outside them; the filters as for {@link #byZone}. */
