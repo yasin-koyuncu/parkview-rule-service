@@ -8,6 +8,7 @@ import com.parkview.ruleengine.domain.Violation;
 import com.parkview.ruleengine.domain.type.ViolationType;
 import com.parkview.ruleengine.client.ZoneDirectory;
 import com.parkview.ruleengine.service.fine.FineQueryService;
+import com.parkview.ruleengine.service.fine.FineSearch;
 import com.parkview.platform.web.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -419,13 +420,20 @@ class FineControllerTest {
 
     // ---- the counts of many sites ----
 
-    private record UnpaidRow(String getSiteId, long getUnpaid, Instant getOldestIssuedAt) implements FineRepository.UnpaidAtSite {
+    private record UnpaidRow(String getSiteId, String getCurrency, long getUnpaid, BigDecimal getAmount, Instant getOldestIssuedAt,
+                             long getOldCount) implements FineRepository.UnpaidAtSite {
+    }
+
+    private static UnpaidRow row(String site, String currency, long unpaid, String amount, Instant oldest, long old) {
+        return new UnpaidRow(site, currency, unpaid, new BigDecimal(amount), oldest, old);
     }
 
     @Test
     void anOperatorGetsTheUnpaidCountsOfTheOwnSitesAndAnAdminOfAll() throws Exception {
-        when(fineService.unpaidPerSite(List.of("z1"))).thenReturn(List.of(new UnpaidRow("z1", 3, T)));
-        when(fineService.unpaidPerSite(isNull())).thenReturn(List.of(new UnpaidRow("z1", 3, T), new UnpaidRow("z2", 1, T)));
+        when(fineService.unpaidPerSite(List.of("z1"), Instant.EPOCH))
+                .thenReturn(List.of(row("z1", "NOK", 1, "900.00", T.plusSeconds(60), 0), row("z1", "SEK", 2, "1400.00", T, 0)));
+        when(fineService.unpaidPerSite(isNull(), eq(Instant.EPOCH)))
+                .thenReturn(List.of(row("z1", "SEK", 3, "2100", T, 0), row("z2", "SEK", 1, "700", T, 0)));
 
         mvc.perform(get("/api/v1/fines/site-summaries").with(userWith("operator", List.of("violation:read"), List.of(), List.of("z1"))))
                 .andExpect(status().isOk())
@@ -433,10 +441,24 @@ class FineControllerTest {
                 .andExpect(jsonPath("$[0].siteId").value("z1"))
                 .andExpect(jsonPath("$[0].unpaid").value(3))
                 .andExpect(jsonPath("$[0].oldestIssuedAt").value("2026-10-09T10:00:00Z"))
-                .andExpect(jsonPath("$[0].length()").value(3));
+                .andExpect(jsonPath("$[0].amounts.length()").value(2))
+                .andExpect(jsonPath("$[0].amounts[0].currency").value("NOK"))
+                .andExpect(jsonPath("$[0].amounts[1].amount").value(1400.00))
+                .andExpect(jsonPath("$[0].old").value(nullValue()));
         mvc.perform(get("/api/v1/fines/site-summaries").with(token("admin", List.of("violation:read"), List.of(), List.of())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2));
+    }
+
+    @Test
+    void theOldFinesAreCountedWhenAMomentIsGiven() throws Exception {
+        when(fineService.unpaidPerSite(List.of("z1"), T))
+                .thenReturn(List.of(row("z1", "NOK", 1, "900", T, 1), row("z1", "SEK", 4, "2800", T, 2)));
+
+        mvc.perform(get("/api/v1/fines/site-summaries?oldBefore=2026-10-09T10:00:00Z")
+                        .with(userWith("operator", List.of("violation:read"), List.of(), List.of("z1"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].old").value(3));
     }
 
     @Test
@@ -446,7 +468,60 @@ class FineControllerTest {
             mvc.perform(get("/api/v1/fines/site-summaries").with(denied)).andExpect(status().isForbidden());
         }
         mvc.perform(get("/api/v1/fines/site-summaries")).andExpect(status().isUnauthorized());
-        verify(fineService, never()).unpaidPerSite(any());
+        verify(fineService, never()).unpaidPerSite(any(), any());
+    }
+
+    // ---- the list across sites ----
+
+    @Test
+    void theListAcrossSitesIsOfTheOwnSitesForAnOperatorAndOfAllForAnAdmin() throws Exception {
+        when(fineService.search(any(), any())).thenReturn(page(fine));
+
+        mvc.perform(get("/api/v1/fines").with(userWith("operator", List.of("violation:read"), List.of(), List.of("z1"))))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Total-Count", "1"))
+                .andExpect(jsonPath("$[0].siteId").value("z1"))
+                .andExpect(jsonPath("$[0].imagePath").value("fines/1.jpg"));
+        mvc.perform(get("/api/v1/fines").with(token("admin", List.of("violation:read"), List.of(), List.of())))
+                .andExpect(status().isOk());
+
+        verify(fineService).search(eq(new FineSearch(List.of("z1"), null, null, null, false, null, null, null)),
+                argThat((Pageable p) -> p.getPageSize() == 100 && p.getSort().getOrderFor("issuedAt").isDescending()));
+        verify(fineService).search(eq(new FineSearch(null, null, null, null, false, null, null, null)), any());
+    }
+
+    @Test
+    void theListAcrossSitesPassesEveryFilter() throws Exception {
+        when(fineService.search(any(), any())).thenReturn(page());
+
+        mvc.perform(get("/api/v1/fines?status=disputed&includeVoided=true&siteId=z1&zoneId=z9&reason=OVERSTAY&plate=NO AB"
+                        + "&from=2026-10-01T00:00:00Z&to=2026-10-02T00:00:00Z&page=2&size=99999")
+                        .with(userWith("operator", List.of("violation:read"), List.of(), List.of("z1", "z2"))))
+                .andExpect(status().isOk());
+
+        verify(fineService).search(eq(new FineSearch(List.of("z1"), "z9", ViolationType.OVERSTAY, FineSearch.State.DISPUTED, true, "NO AB",
+                        Instant.parse("2026-10-01T00:00:00Z"), Instant.parse("2026-10-02T00:00:00Z"))),
+                argThat((Pageable p) -> p.getPageSize() == 500 && p.getPageNumber() == 2));
+    }
+
+    @Test
+    void theListAcrossSitesRefusesAForeignSiteAndWrongValues() throws Exception {
+        var operator = userWith("operator", List.of("violation:read"), List.of(), List.of("z1"));
+        mvc.perform(get("/api/v1/fines?siteId=z1&siteId=z2").with(operator)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/fines?status=lost").with(operator)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/fines?reason=speeding").with(operator)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/fines?from=yesterday").with(operator)).andExpect(status().isBadRequest());
+        verify(fineService, never()).search(any(), any());
+    }
+
+    @Test
+    void theListAcrossSitesNeedsThePermission() throws Exception {
+        for (var denied : List.of(userWith("operator", List.of("violation:resolve"), List.of(), List.of("z1")),
+                userWithoutClaim("operator", List.of(), List.of("z1")), user("driver", List.of("ABC123"), List.of()))) {
+            mvc.perform(get("/api/v1/fines").with(denied)).andExpect(status().isForbidden());
+        }
+        mvc.perform(get("/api/v1/fines")).andExpect(status().isUnauthorized());
+        verify(fineService, never()).search(any(), any());
     }
 
     @Test

@@ -210,11 +210,11 @@ class FineRepositoryTest {
         insert("EEE555", "z2", NOW, false);
         insert("FFF666", "z3", NOW, true);
 
-        assertThat(fines.countUnpaidPerSite())
+        assertThat(fines.countUnpaidPerSite(NOW.minusSeconds(50)))
                 .extracting(FineRepository.UnpaidAtSite::getSiteId, FineRepository.UnpaidAtSite::getUnpaid,
-                        FineRepository.UnpaidAtSite::getOldestIssuedAt)
-                .containsExactly(tuple("z1", 2L, NOW.minusSeconds(100)), tuple("z2", 1L, NOW));
-        assertThat(fines.countUnpaidPerSiteIn(List.of("z2", "z3")))
+                        FineRepository.UnpaidAtSite::getOldestIssuedAt, FineRepository.UnpaidAtSite::getOldCount)
+                .containsExactly(tuple("z1", 2L, NOW.minusSeconds(100), 1L), tuple("z2", 1L, NOW, 0L));
+        assertThat(fines.countUnpaidPerSiteIn(List.of("z2", "z3"), Instant.EPOCH))
                 .extracting(FineRepository.UnpaidAtSite::getSiteId)
                 .containsExactly("z2");
     }

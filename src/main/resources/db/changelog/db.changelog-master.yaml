@@ -9,3 +9,5 @@ databaseChangeLog:
       file: db/changelog/004-applied-rules.sql
   - include:
       file: db/changelog/005-unpaid-fines-index.sql
+  - include:
+      file: db/changelog/006-fine-list-indexes.sql
