@@ -148,7 +148,7 @@ class ListenersTest {
         var created = mapper.readTree(mapper.writeValueAsString(new ViolationCreatedEvent(
                 id, "ABC123", "SE", "z1", "Storgatan 1", "z1", "Storgatan 1", "cam", null, id, "A1", ViolationType.WRONG_PERMIT, 30, 1L, id)));
         var resolved = mapper.readTree(mapper.writeValueAsString(new ViolationResolvedEvent(
-                id, "ABC123", "SE", "z1", "z1", ResolutionReason.CORRECTED, Instant.parse("2026-10-09T10:00:00Z"))));
+                id, "ABC123", "SE", "z1", "z1", ResolutionReason.CORRECTED, Instant.parse("2026-10-09T10:00:00Z"), false)));
         var fine = mapper.readTree(mapper.writeValueAsString(new FineIssuedEvent(
                 id, id, "ABC123", "SE", null, "z1", null, "z1", null, new BigDecimal("700.00"), "SEK", 1L, ViolationType.WRONG_VEHICLE_TYPE, id)));
 
@@ -158,7 +158,7 @@ class ListenersTest {
         assertThat(created.get("sessionId").asText()).isEqualTo(id.toString());
         assertThat(created.get("violationType").asText()).isEqualTo("WRONG_PERMIT");
         assertThat(resolved.propertyNames()).containsExactlyInAnyOrder(
-                "violationId", "plate", "country", "zoneId", "siteId", "reason", "occurredAt");
+                "violationId", "plate", "country", "zoneId", "siteId", "reason", "occurredAt", "stillViolating");
         assertThat(resolved.get("reason").asText()).isEqualTo("CORRECTED");
         assertThat(resolved.get("occurredAt").asText()).isEqualTo("2026-10-09T10:00:00Z");
         assertThat(fine.propertyNames()).containsExactlyInAnyOrder(

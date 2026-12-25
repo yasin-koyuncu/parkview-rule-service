@@ -53,9 +53,9 @@ class ViolationEvents {
                         minutesLeft, now.toEpochMilli(), violation.getSessionId()));
     }
 
-    void resolved(Violation violation, ResolutionReason reason, Instant at) {
+    void resolved(Violation violation, ResolutionReason reason, Instant at, boolean stillViolating) {
         outbox.enqueue(AGGREGATE_VIOLATION, violation.getId(), RuleEvents.VIOLATION_TOPIC,
                 RuleEvents.VIOLATION_RESOLVED, new ViolationResolvedEvent(violation.getId(),
-                        violation.getPlate(), violation.getCountry(), violation.getZoneId(), violation.getSiteId(), reason, at));
+                        violation.getPlate(), violation.getCountry(), violation.getZoneId(), violation.getSiteId(), reason, at, stillViolating));
     }
 }

@@ -44,14 +44,14 @@ public class ViolationResolver {
     /**
      * The plate (of its registration country, ADR 0025 D9) was just observed at {@code place} (the whole site when it names no zone);
      * every open violation of it there other than {@code keepSpotId}/{@code keepType} no longer describes where it is and is resolved.
-     * Pass null for both to resolve all of them.
+     * Pass null for both to resolve all of them. A violation to keep means that the car is breaking a rule right now, and the events say so.
      */
     public void resolveOthers(String country, String plate, Place place, UUID keepSpotId, ViolationType keepType,
                               ResolutionReason reason) {
         for (Violation open : activeOf(country, plate, place)) {
             boolean keep = open.getSpotId().equals(keepSpotId) && open.getViolationType() == keepType;
             if (!keep) {
-                resolve(open, reason);
+                resolve(open, reason, keepSpotId != null);
             }
         }
     }
@@ -166,12 +166,16 @@ public class ViolationResolver {
         return violations.findById(id).orElseThrow(() -> new ResourceNotFoundException("Violation", id));
     }
 
-    /** @return true when this call closed the violation, false when it was no longer open (resolved, fined or gone) */
     private boolean resolve(Violation violation, ResolutionReason reason) {
+        return resolve(violation, reason, false);
+    }
+
+    /** @return true when this call closed the violation, false when it was no longer open (resolved, fined or gone) */
+    private boolean resolve(Violation violation, ResolutionReason reason, boolean stillViolating) {
         return Boolean.TRUE.equals(tx.execute(status -> {
             Instant now = clock.instant();
             if (violations.resolveIfActive(violation.getId(), reason, now) == 1) {
-                events.resolved(violation, reason, now);
+                events.resolved(violation, reason, now, stillViolating);
                 log.info("Violation {} resolved ({})", violation.getId(), reason);
                 return true;
             }
