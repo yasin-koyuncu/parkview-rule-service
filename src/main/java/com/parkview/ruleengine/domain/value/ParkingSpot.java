@@ -49,6 +49,11 @@ public record ParkingSpot(
         return TYPE_EV.equals(type);
     }
 
+    /** Whether a permit tied to this spot reserves it: only the spots meant for permit holders, {@code permit} and {@code disabled}. */
+    public boolean canBeReserved() {
+        return TYPE_PERMIT.equals(type) || TYPE_DISABLED.equals(type);
+    }
+
     /** The permit type the spot itself demands, or null: {@code disabled} spots need a disabled permit, {@code permit} spots their {@code permit_type}. */
     public String requiredPermitType() {
         if (TYPE_DISABLED.equals(type)) {

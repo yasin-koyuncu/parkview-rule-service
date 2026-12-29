@@ -225,7 +225,8 @@ class ViolationEvaluatorTest {
     void aPermitSpotWithoutARequiredTypeNeedsNoPermit() {
         assertThat(evaluate(spot("permit", null, 0))).isEmpty();
         assertThat(evaluate(spot("permit", "  ", 0))).isEmpty();
-        verifyNoInteractions(permits);
+        // only whether the spot is reserved is asked, no permit type
+        verify(permits, never()).holdsAll(anyString(), anyString(), any(Place.class), any(), any(), any());
     }
 
     @Test
@@ -237,6 +238,40 @@ class ViolationEvaluatorTest {
         when(permits.holdsAll(eq("SE"), eq(PLATE), eq(Place.of(ZONE_ID, ZONE_ID)), any(), eq(Set.of("disabled")), eq(NOW))).thenReturn(true);
 
         assertThat(evaluate(spot("disabled"))).isEmpty();
+    }
+
+    @Test
+    void aReservedSpotIsForItsOwnPlatesAlsoWhenTheOtherHoldsThePermitType() {
+        ParkingSpot reserved = spot("permit", "resident", 0);
+        // holdsAll is true (setUp): the plate has a permit of the type for the zone, which does not open a reserved spot
+        when(permits.reservedForOthers("SE", PLATE, reserved.id(), NOW)).thenReturn(true);
+
+        Finding finding = evaluator.assess(new Observation(zone(0), reserved, true, PLATE, "SE", VehicleClass.CAR, NOW)).orElseThrow();
+
+        assertThat(finding.type()).isEqualTo(ViolationType.WRONG_PERMIT);
+        assertThat(finding.ruleSummary()).isEqualTo("The spot is reserved and the plate has no permit for this spot (spot A1).");
+        assertThat(finding.rules()).isEmpty();
+    }
+
+    @Test
+    void onlyPermitAndDisabledSpotsCanBeReserved() {
+        for (String type : List.of("permit", "disabled")) {
+            ParkingSpot reserved = spot(type);
+            when(permits.reservedForOthers("SE", PLATE, reserved.id(), NOW)).thenReturn(true);
+
+            assertThat(evaluate(reserved)).as(type).contains(ViolationType.WRONG_PERMIT);
+        }
+        evaluate(spot("paid"));
+
+        verify(permits, times(2)).reservedForOthers(anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    void anUnknownPlateIsNotJudgedAtAReservedSpot() {
+        ParkingSpot reserved = spot("permit", "resident", 0);
+        when(permits.reservedForOthers(any(), any(), any(), any())).thenReturn(true);
+
+        assertThat(evaluate(reserved, true, null, VehicleClass.CAR, 0)).isEmpty();
     }
 
     @Test

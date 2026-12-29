@@ -267,6 +267,30 @@ class PlatePermitRepositoryTest {
     }
 
     @Test
+    void aSpotWithAPermitIsReservedForItsPlatesOnly() {
+        assertThat(service.reservedForOthers("SE", "XYZ789", SPOT_A, NOW)).isFalse();   // no permit of the spot: not reserved
+        grant("XYZ789", "resident", "z1", NOW.minusSeconds(60), null);
+        grantForSpot("ABC123", "resident", SPOT_A);
+
+        assertThat(service.reservedForOthers("SE", "ABC123", SPOT_A, NOW)).isFalse();
+        assertThat(service.reservedForOthers("SE", "XYZ789", SPOT_A, NOW)).isTrue();    // a permit for the zone does not open it
+        assertThat(service.reservedForOthers("NO", "ABC123", SPOT_A, NOW)).isTrue();    // the same text of another country is another car
+        assertThat(service.reservedForOthers("SE", "XYZ789", SPOT_B, NOW)).isFalse();
+
+        grantForSpot("XYZ789", "resident", SPOT_A);
+        assertThat(service.reservedForOthers("SE", "XYZ789", SPOT_A, NOW)).isFalse();   // several plates may share a spot
+    }
+
+    @Test
+    void aSpotIsReservedOnlyWhileItsPermitIsValid() {
+        repository.saveAndFlush(PlatePermit.grant("ABC123", "SE", "resident", "z1", "z1", SPOT_A, NOW, NOW.plusSeconds(3600), "operator-1"));
+
+        assertThat(service.reservedForOthers("SE", "XYZ789", SPOT_A, NOW.minusSeconds(1))).isFalse();
+        assertThat(service.reservedForOthers("SE", "XYZ789", SPOT_A, NOW)).isTrue();
+        assertThat(service.reservedForOthers("SE", "XYZ789", SPOT_A, NOW.plusSeconds(3600))).isFalse();
+    }
+
+    @Test
     void aSpotPermitAtASpotWithoutAZoneIsAskedAboutBySite() {
         repository.saveAndFlush(PlatePermit.grant("ABC123", "SE", "resident", "s1", null, SPOT_A, NOW.minusSeconds(60), null, "operator-1"));
 

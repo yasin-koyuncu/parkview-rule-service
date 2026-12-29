@@ -66,6 +66,12 @@ public class PermitService implements PermitDirectory {
         return held == required.size();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public boolean reservedForOthers(String country, String normalizedPlate, UUID spotId, Instant at) {
+        return repository.countReservationsOfOthers(country, normalizedPlate, spotId, at) > 0;
+    }
+
     /** Where a new permit is valid: a site (null: every site), a zone of it (null: the whole site) and, for reserved parking, one spot. */
     private record Target(String siteId, String zoneId, UUID spotId) {
     }

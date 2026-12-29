@@ -54,6 +54,19 @@ public interface PlatePermitRepository extends JpaRepository<PlatePermit, UUID>,
     long countHeldTypesAtSite(String country, String plate, Collection<String> permitTypes, String siteId, UUID spotId, Instant at);
 
     /**
+     * The permits tied to the spot and valid at {@code at}, counted only when the plate of the country holds none of them: above zero means the
+     * spot is reserved for others.
+     */
+    @Query("""
+            select count(p) from PlatePermit p
+            where p.spotId = :spotId and p.validFrom <= :at and (p.validTo is null or p.validTo > :at)
+              and not exists (select 1 from PlatePermit q
+                              where q.spotId = :spotId and q.country = :country and q.plate = :plate
+                                and q.validFrom <= :at and (q.validTo is null or q.validTo > :at))
+            """)
+    long countReservationsOfOthers(String country, String plate, UUID spotId, Instant at);
+
+    /**
      * Permits that run out within the window and whose first notice has not been claimed: started, not ended, ending at or before {@code until}, and
      * held by a plate some driver has registered (a permit nobody can be told about is not looked at, so a driver who registers the plate later is
      * still told). Soonest end first.
