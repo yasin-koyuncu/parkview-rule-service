@@ -41,6 +41,11 @@ final class RuleSummaries {
         };
     }
 
+    static String reservedSpot(ParkingSpot spot) {
+        return "The spot is reserved and the plate has no permit for this spot"
+                + (spot.spotNumber() == null ? "." : " (spot " + spot.spotNumber() + ").");
+    }
+
     private static String noParking(Observation observation, RuleOutcome outcome) {
         ZoneRule rule = outcome.noParkingRule();
         if (rule != null) {

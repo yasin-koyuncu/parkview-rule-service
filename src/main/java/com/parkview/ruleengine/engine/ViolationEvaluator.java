@@ -28,8 +28,9 @@ import java.util.Set;
  *   <li>{@code NO_PARKING}: the spot type is {@code no_parking}, the deciding rule forbids parking, or parking is not
  *       allowed at all in the zone (or, for a spot without a zone, the site).</li>
  *   <li>{@code WRONG_VEHICLE_TYPE}: an {@code ev} spot and a vehicle known not to be electric.</li>
- *   <li>{@code WRONG_PERMIT}: the plate lacks a permit the spot ({@code disabled}, or {@code permit} with its type)
- *       or the deciding zone rule ({@code permit_required}) demands.</li>
+ *   <li>{@code WRONG_PERMIT}: the spot ({@code disabled} or {@code permit}) is reserved for other plates, or the plate lacks a
+ *       permit the spot ({@code disabled}, or {@code permit} with its type) or the deciding zone rule ({@code permit_required})
+ *       demands.</li>
  *   <li>{@code OVERSTAY}: the active session of the plate is older than the stay limit (rule, else the
  *       {@code timed}/{@code loading} spot's limit, else the zone's, or the site's for a spot without a zone).</li>
  *   <li>{@code BOUNDARY_EXCEEDED}: the vehicle is not inside the lines.</li>
@@ -76,6 +77,10 @@ public class ViolationEvaluator {
         if (spot.isEv() && observation.plate() != null && vehicle.fuel() == Fuel.OTHER) {
             return finding(ViolationType.WRONG_VEHICLE_TYPE, observation, outcome, 0);
         }
+        if (reservedForOthers(observation)) {
+            // no zone rule decided it, and the text must not say that the plate lacks a kind of permit: it may hold one for the whole zone
+            return Optional.of(new Finding(ViolationType.WRONG_PERMIT, RuleSummaries.reservedSpot(spot), List.of()));
+        }
         if (lacksRequiredPermit(observation, outcome)) {
             return finding(ViolationType.WRONG_PERMIT, observation, outcome, 0);
         }
@@ -88,6 +93,13 @@ public class ViolationEvaluator {
 
     private static Optional<Finding> finding(ViolationType type, Observation observation, RuleOutcome outcome, int limitMinutes) {
         return Optional.of(new Finding(type, RuleSummaries.of(type, observation, outcome, limitMinutes), AppliedRules.of(type, outcome)));
+    }
+
+    /** An unknown plate cannot be told apart from the plates the spot is reserved for: not a violation. */
+    private boolean reservedForOthers(Observation observation) {
+        ParkingSpot spot = observation.spot();
+        return spot.canBeReserved() && observation.plate() != null
+                && permits.reservedForOthers(observation.plateCountry(), observation.plate(), spot.id(), observation.at());
     }
 
     /** One permit query for every permit type demanded (spot and rule), compared case-insensitively. */
