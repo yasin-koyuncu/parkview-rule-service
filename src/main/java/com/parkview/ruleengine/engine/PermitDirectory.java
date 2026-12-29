@@ -27,4 +27,10 @@ public interface PermitDirectory {
      * permits tied to no spot count.
      */
     boolean holdsAll(String country, String normalizedPlate, Place place, UUID spotId, Collection<String> permitTypes, Instant at);
+
+    /**
+     * True when the spot is reserved at {@code at} and not for this plate: a permit tied to the spot is in force and none of those is of the
+     * plate of the country. A permit for the zone, the site or every site does not open a reserved spot.
+     */
+    boolean reservedForOthers(String country, String normalizedPlate, UUID spotId, Instant at);
 }
